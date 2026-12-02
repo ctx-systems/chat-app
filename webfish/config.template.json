@@ -1,0 +1,10 @@
+{
+  "applicationName": "@APP_NAME@",
+  "defaultHomeserver": "@HOMESERVER@",
+  "presetHomeserver": "@HOMESERVER@",
+  "welcomeText": "@WELCOME@",
+  "privacyUrl": "@PRIVACY_URL@",
+  "colorSchemeSeedInt": @SEED_INT@,
+  "sendOnEnter": true,
+  "renderHtml": true
+}
