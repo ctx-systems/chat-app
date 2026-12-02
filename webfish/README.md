@@ -1,6 +1,8 @@
 # Webfish overlay
 
-This repository is a fork of [FluffyChat](https://github.com/krille-chan/fluffychat) (AGPL-3.0-or-later).
+This repository is FluffyChat's history plus the Webfish branding: a fork of
+[FluffyChat](https://github.com/krille-chan/fluffychat) (AGPL-3.0-or-later), kept as a normal repository.
+FluffyChat's licence and copyright notices are unchanged; only the new files in `webfish/` carry a Webfish copyright.
 Everything Webfish-specific lives in this `webfish/` folder. No upstream file is edited in git:
 the branding is applied to the working tree at build time by `webfish/apply.sh`. That keeps
 FluffyChat updates to a plain merge of the new release tag.
@@ -17,6 +19,7 @@ FluffyChat updates to a plain merge of the new release tag.
 | `overlay/` | Icons and logos. It mirrors the repository tree and is copied over it. |
 | `make-icons.py` | Regenerates `overlay/` from `logo-src.jpg` (needs Pillow). |
 | `config.template.json` | The web runtime config; `apply.sh` writes it to `web/config.json`. |
+| `decisions.md` | The decisions about this repository. |
 | `ios.md` | What an iPhone build needs. Nothing for iOS is built yet. |
 
 ## What the overlay changes
@@ -46,7 +49,7 @@ stored value wins over `config.json`: test config changes in a fresh browser pro
 
 ## Updating to a new FluffyChat release
 
-1. `git fetch upstream --tags`, then merge the release tag into the Webfish branch. Only `webfish/` is ours, so there is nothing to conflict with.
+1. Once per clone: `git remote add upstream https://github.com/krille-chan/fluffychat`. Then `git fetch upstream --tags` and merge the release tag into the Webfish branch. Only `webfish/` is ours, so there is nothing to conflict with. Do it on a branch with a pull request; `main` moves only when the owner merges.
 2. Run `./webfish/apply.sh` on the result. If it reports a line it could not patch, adjust that `sub` line in `apply.sh`.
 3. Build web and Android and check the first screen, login and a chat.
 
