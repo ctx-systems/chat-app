@@ -128,4 +128,69 @@ if [ -n "$WEBFISH_FORGOT_PASSWORD_PATH" ]; then
   grep -qF "webfishServer.replace(path: '$WEBFISH_FORGOT_PASSWORD_PATH')" $L || { echo "webfish/apply.sh: could not patch $L" >&2; exit 1; }
 fi
 
+# 11. Essentials only: clients do not know (or need to know) that this is Matrix. Takes away words and
+#     entries that only make sense when you do. Set WEBFISH_ESSENTIALS_ONLY=0 to keep upstream's screens.
+# at <file> <text>: the line number of the text, which must be there exactly once
+at() {
+  n=$(grep -n -F -- "$2" "$1" | cut -d: -f1)
+  [ "$(echo "$n" | wc -w)" = 1 ] || { echo "webfish/apply.sh: expected once in $1: $2" >&2; return 1; }
+  echo "$n"
+}
+# first_is <file> <line number> <text>: that line must hold the text (the block still looks as expected)
+first_is() {
+  sed -n "$2p" "$1" | grep -qF -- "$3" || { echo "webfish/apply.sh: $1 line $2 is not '$3' any more" >&2; exit 1; }
+}
+# cut <file> <text> <lines before> <lines after> <text on the first line>: remove that block
+cut_block() {
+  n=$(at "$1" "$2"); first_is "$1" $((n - $3)) "$5"
+  sed -i "$((n - $3)),$((n + $4))d" "$1"
+}
+# hide <file> <text> <lines before> <text on the first line>: the widget that starts there is left out
+hide() {
+  n=$(at "$1" "$2"); first_is "$1" $((n - $3)) "$4"
+  sed -i "$((n - $3))s|^\( *\)|\1if (false) /* webfish: essentials only */ |" "$1"
+}
+if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
+  # the message box says "Write a message…", not "Unencrypted message"
+  sub lib/pages/chat/chat_input_row.dart \
+    "s/L10n.of(context).encryptedMessage/L10n.of(context).writeAMessage/; s/L10n.of(context).unencryptedMessage/L10n.of(context).writeAMessage/" \
+    ": L10n.of(context).writeAMessage,"
+  # first screen: no "Secure [matrix] Communication" line
+  cut_block lib/pages/intro/intro_page.dart "L10n.of(context).appSubtitle," 1 3 "Text("
+  # under the sign-in screens: only the privacy link (no upstream website, help or about)
+  F=lib/widgets/layouts/login_scaffold.dart
+  cut_block $F "onPressed: () => launchUrlString(AppSettings.website.value)," 1 2 "TextButton("
+  cut_block $F "onPressed: () => launchUrlString(AppConfig.supportUrl)," 1 2 "TextButton("
+  cut_block $F "child: Text(L10n.of(context).about, style: shadowTextStyle)," 2 1 "TextButton("
+  # sign-in: "Login" and an e-mail address, not "Log in to <server>" and a Matrix ID
+  V=lib/pages/login/login_view.dart
+  sub $V "s/L10n.of(context).logInTo(homeserver)/L10n.of(context).login/" ": L10n.of(context).login;"
+  sub $V "/hintText: '@username:domain',/d; s/labelText: L10n.of(context).matrixId,/labelText: L10n.of(context).webfishEmail,/" "L10n.of(context).webfishEmail,"
+  sed -i '1a\    "webfishEmail": "Email address",' lib/l10n/intl_en.arb
+  sed -i '1a\    "webfishEmail": "E-mailadres",' lib/l10n/intl_nl.arb
+  # chat list: "Search", not "Search for #chats, @users..."
+  sub lib/pages/chat_list/chat_list_header.dart "s/L10n.of(context).searchChatsRooms/L10n.of(context).search/" "? L10n.of(context).search"
+  # no "one of your devices is not verified" bar: there is nothing to verify without encryption
+  sub lib/pages/chat_list/chat_list.dart \
+    "s|(device) => !device.verified \&\& !device.blocked,|(device) => false, // webfish: essentials only|" "(device) => false, // webfish"
+  # no "push notifications not available" dialog with a technical error at start-up
+  sub lib/widgets/matrix.dart \
+    "s|^\( *\)onFcmError: (errorMsg, {Uri? link}) async {\$|&\n\1  if (errorMsg.isNotEmpty) return; // webfish: essentials only|" "if (errorMsg.isNotEmpty) return; // webfish"
+  # settings: no chat backup (recovery key), device list or server details
+  S=lib/pages/settings/settings_view.dart
+  hide $S "title: Text(L10n.of(context).chatBackup)," 4 "SwitchListTile.adaptive("
+  hide $S "title: Text(L10n.of(context).devices)," 2 "ListTile("
+  hide $S "L10n.of(context).aboutHomeserver(" 3 "ListTile("
+  # chat list: the All / Unread / Groups / Messages filters only from four chats on, and the side
+  # rail (with its "+" for a new space) only for someone who is in a space
+  sub lib/pages/chat_list/chat_list_body.dart \
+    "s/if (client.rooms.isNotEmpty \&\& !controller.isSearchMode)/if (client.rooms.length > 3 \&\& !controller.isSearchMode)/" \
+    "if (client.rooms.length > 3 && !controller.isSearchMode)"
+  W=lib/pages/chat_list/chat_list_view.dart
+  sub $W "s|^import 'package:fluffychat/pages/chat_list/start_chat_fab.dart';|&\nimport 'package:fluffychat/widgets/matrix.dart';|" "package:fluffychat/widgets/matrix.dart"
+  sub $W "s/FluffyThemes.isColumnMode(context) ||\$/Matrix.of(context).client.rooms.any((r) => r.isSpace) \&\& FluffyThemes.isColumnMode(context) ||/" \
+    "rooms.any((r) => r.isSpace) && FluffyThemes.isColumnMode(context) ||"
+  [ "$(grep -c 'rooms.any((r) => r.isSpace)' $W)" = 2 ] || { echo "webfish/apply.sh: expected two places for the side rail in $W" >&2; exit 1; }
+fi
+
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
