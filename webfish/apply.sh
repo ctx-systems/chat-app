@@ -113,4 +113,19 @@ fi
 C=lib/pages/chat_list/chat_list.dart
 sub $C "s#^\\( *\\)Uri.tryParse(file.path)?.scheme == 'matrix',\$#\\1Uri.tryParse(file.path)?.scheme == 'matrix' ||\\n\\1(file.type == SharedMediaType.url \\&\\& Uri.tryParse(file.path)?.pathSegments.firstOrNull == 'join'),#" "pathSegments.firstOrNull == 'join'"
 
+# 9. The web version: keep the page an address asks for, such as an invite link (/#/join/<code>).
+#    Upstream's start-up "sanitizes" the part after # for its OIDC sign-in, but its test is always true
+#    (that part starts with "#", never with "/"), so every address was sent to the start page.
+sub lib/main.dart "s|if (hash.isNotEmpty \&\& !hash.startsWith('/')) {|if (hash.isNotEmpty \&\& !hash.startsWith('#/')) {|" "!hash.startsWith('#/')"
+
+# 10. "Password forgotten" opens the chat server's own page (WEBFISH_FORGOT_PASSWORD_PATH on the
+#     homeserver's host) instead of the Matrix e-mail flow, which this server does not offer.
+if [ -n "$WEBFISH_FORGOT_PASSWORD_PATH" ]; then
+  L=lib/pages/login/login.dart
+  sed "s|@FORGOT_PATH@|$(esc "$WEBFISH_FORGOT_PASSWORD_PATH")|g" "$HERE/patches/forgot-password.dart.txt" > /tmp/webfish-forgot.dart
+  sub $L "s|^import 'package:matrix/matrix.dart';|&\nimport 'package:url_launcher/url_launcher.dart';|" "package:url_launcher/url_launcher.dart"
+  sed -i "/^  Future<void> passwordForgotten() async {\$/ r /tmp/webfish-forgot.dart" $L
+  grep -qF "webfishServer.replace(path: '$WEBFISH_FORGOT_PASSWORD_PATH')" $L || { echo "webfish/apply.sh: could not patch $L" >&2; exit 1; }
+fi
+
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
