@@ -108,5 +108,9 @@ if [ -n "$JOIN_HOST" ]; then
   sed -i "$((LINE - 1)) r /tmp/webfish-join-filter.xml" $M
   grep -qF "android:host=\"$JOIN_HOST\" android:pathPrefix=\"/join\"" $M || { echo "webfish/apply.sh: could not add the invite link filter to $M" >&2; exit 1; }
 fi
+# The link that opened the app (Android hands it over as a VIEW intent) is not something to share:
+# without this, the chat list offers the invite link in its "Share" screen right after the login.
+C=lib/pages/chat_list/chat_list.dart
+sub $C "s#^\\( *\\)Uri.tryParse(file.path)?.scheme == 'matrix',\$#\\1Uri.tryParse(file.path)?.scheme == 'matrix' ||\\n\\1(file.type == SharedMediaType.url \\&\\& Uri.tryParse(file.path)?.pathSegments.firstOrNull == 'join'),#" "pathSegments.firstOrNull == 'join'"
 
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
