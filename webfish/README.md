@@ -30,6 +30,7 @@ FluffyChat updates to a plain merge of the new release tag.
 - **Welcome text:** Dutch, on the first screen.
 - **Homeserver:** with `WEBFISH_HOMESERVER` set, that server is compiled in as the default and as the preset, so the app skips the server picker and goes straight to the login form. Empty (the default in this repo) leaves FluffyChat's picker.
 - **No key-setup screen after login:** FluffyChat sends every new login to "Set up crypto identity" (a recovery key). Our homeserver runs without end-to-end encryption, so the overlay sends the user to the chats instead. The screen stays reachable from the settings; `WEBFISH_KEY_SETUP_AFTER_LOGIN=1` restores upstream's behaviour.
+- **Fix for "Add account" with a preset homeserver:** upstream v2.11.6 builds a login route that does not exist (`/rooms/settings/login`) and shows "Page Not Found". The overlay corrects the route. Worth offering upstream.
 - **Android application ID:** `be.webfish.chat.dev`, a placeholder for test builds. The final ID is permanent once the app is on Google Play.
 - **Source-code link:** points at this fork, as the AGPL requires.
 

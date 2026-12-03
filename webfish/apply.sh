@@ -71,4 +71,11 @@ if [ "$WEBFISH_KEY_SETUP_AFTER_LOGIN" != "1" ]; then
   done
 fi
 
+# 7. Upstream bug (v2.11.6) with a preset homeserver: "Add account" ends on "no routes for location
+#    /rooms/settings/login". The login route is built by dropping the last path segment unless it is
+#    "home"; that is only right on the server picker (sign_in / sign_up). Drop it only there.
+sub lib/utils/sign_in_flows/check_homeserver.dart \
+  "s/if (pathSegments.last != 'home') pathSegments.removeLast();/if (pathSegments.last == 'sign_in' \\|\\| pathSegments.last == 'sign_up') {pathSegments.removeLast();}/" \
+  "pathSegments.last == 'sign_up') {pathSegments.removeLast();}"
+
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
