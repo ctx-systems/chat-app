@@ -1,0 +1,66 @@
+# Webfish overlay
+
+This repository is FluffyChat's history plus the Webfish branding: a fork of
+[FluffyChat](https://github.com/krille-chan/fluffychat) (AGPL-3.0-or-later), kept as a normal repository.
+FluffyChat's licence and copyright notices are unchanged; only the new files in `webfish/` carry a Webfish copyright.
+Everything Webfish-specific lives in this `webfish/` folder. No upstream file is edited in git:
+the branding is applied to the working tree at build time by `webfish/apply.sh`. That keeps
+FluffyChat updates to a plain merge of the new release tag.
+
+> The Webfish name and the whale logo are trademarks of Webfish and are **not** covered by the
+> AGPL licence of the code. You may use the code under the AGPL; you may not ship it under our name or logo.
+
+## What is in here
+
+| File | What it does |
+|---|---|
+| `brand.env` | The brand values: app name, homeserver, welcome text, colours, Android application ID, source-code URL. Each can be overridden from the environment at build time. |
+| `apply.sh` | Applies the overlay onto a clean tree. It stops with an error when upstream changed a line it patches. |
+| `overlay/` | Icons and logos. It mirrors the repository tree and is copied over it. |
+| `make-icons.py` | Regenerates `overlay/` from `logo-src.jpg` (needs Pillow). |
+| `config.template.json` | The web runtime config; `apply.sh` writes it to `web/config.json`. |
+| `decisions.md` | The decisions about this repository. |
+| `ios.md` | What an iPhone build needs. Nothing for iOS is built yet. |
+
+## What the overlay changes
+
+- **Name:** "Webfish" as the compiled-in default, in the web shell and manifest, as the Android launcher label, and in the visible strings of every language.
+- **Colours:** teal `#13C8C4` as the theme seed, navy `#0E3C4C` for chat bubbles.
+- **Logo and icons:** the in-app logo, web favicon and PWA icons, the Android launcher (adaptive and monochrome), notification and splash icons.
+- **Welcome text:** Dutch, on the first screen.
+- **Homeserver:** with `WEBFISH_HOMESERVER` set, that server is compiled in as the default and as the preset, so the app skips the server picker and goes straight to the login form. Empty (the default in this repo) leaves FluffyChat's picker.
+- **No key-setup screen after login:** FluffyChat sends every new login to "Set up crypto identity" (a recovery key). Our homeserver runs without end-to-end encryption, so the overlay sends the user to the chats instead. The screen stays reachable from the settings; `WEBFISH_KEY_SETUP_AFTER_LOGIN=1` restores upstream's behaviour.
+- **Fix for "Add account" with a preset homeserver:** upstream v2.11.6 builds a login route that does not exist (`/rooms/settings/login`) and shows "Page Not Found". The overlay corrects the route. Worth offering upstream.
+- **Android application ID:** `be.webfish.chat.dev`, a placeholder for test builds. The final ID is permanent once the app is on Google Play.
+- **Source-code link:** points at this fork, as the AGPL requires.
+
+## Build
+
+```sh
+./webfish/apply.sh                                   # or: WEBFISH_HOMESERVER=chat.example.org ./webfish/apply.sh
+./scripts/prepare-web.sh && flutter build web --dart-define=FLUTTER_WEB_CANVASKIT_URL=canvaskit/ --release
+flutter build apk --debug
+```
+
+Use the Flutter version in `.fvmrc`. Run `apply.sh` on a clean checkout (CI or a container build), and
+never commit its result; `git checkout . && git clean -fd web android assets` undoes it locally.
+
+On the web, `web/config.json` is read at start-up, so the name, homeserver, welcome text and colour can be
+changed on the server without a rebuild. Note that the app keeps settings in browser local storage, and a
+stored value wins over `config.json`: test config changes in a fresh browser profile.
+
+## Updating to a new FluffyChat release
+
+1. Once per clone: `git remote add upstream https://github.com/krille-chan/fluffychat`. Then `git fetch upstream --tags` and merge the release tag into the Webfish branch. Only `webfish/` is ours, so there is nothing to conflict with. Do it on a branch with a pull request; `main` moves only when the owner merges.
+2. Run `./webfish/apply.sh` on the result. If it reports a line it could not patch, adjust that `sub` line in `apply.sh`.
+3. Build web and Android and check the first screen, login and a chat.
+
+## Not done yet
+
+- iOS: see [ios.md](ios.md).
+- The final Android application ID (the owner's choice; `be.webfish.chat.dev` is a placeholder).
+- Push notifications: the app still points at FluffyChat's push gateway, which does not work for another application ID. Needs our own gateway (Sygnal) and Firebase/APNs credentials.
+- URL schemes for deep links and single sign-on (`im.fluffychat`, `im.fluffychat.auth`) and the Kotlin namespace are upstream's.
+- FluffyChat-specific screens and links: the "support FluffyChat" entry, help, changelog and tutorial links, and the invite text that mentions fluffychat.im.
+- The icons are cut out of a JPEG. Replace them with the designer's vector artwork.
+- A Webfish copyright line and a privacy policy of our own.
