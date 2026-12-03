@@ -19,3 +19,12 @@ Nothing for iOS is built or changed yet. The overlay leaves `ios/` as upstream h
 
 ## For push on iOS
 - An APNs key from the Apple developer account, configured in our own push gateway (Sygnal). Without it the app works but shows no notifications while closed.
+
+## Invite links on iOS (Universal Links)
+
+So that `https://<chat host>/join/<code>` opens the app on an iPhone, like the Android App Links:
+
+- An **Apple developer team ID** and the app's **bundle ID**. The chat server already serves `/.well-known/apple-app-site-association` (only for `/join/*`) once `IOS_APP_ID=<Team ID>.<bundle ID>` is in its settings.
+- The **Associated Domains** capability in the app, with `applinks:<chat host>` in `ios/Runner/Runner.entitlements` (the overlay must add it per host, as it does for Android).
+- The file must be reachable **from the internet, over HTTPS, without a redirect**, with content type `application/json`: Apple's servers fetch it, not the phone. A VPN-only test host can't be verified; for development, `applinks:<chat host>?mode=developer` makes the phone fetch it itself (developer mode on the phone, a development-signed build).
+- Nothing else in the app: the same `/join` route and screen handle the link (Flutter passes it to the router).

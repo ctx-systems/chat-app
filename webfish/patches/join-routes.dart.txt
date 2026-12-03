@@ -1,0 +1,17 @@
+    // Webfish: an invite by code or QR code (webfish/overlay/lib/pages/join/join_page.dart)
+    GoRoute(
+      path: '/join',
+      pageBuilder: (context, state) =>
+          defaultPageBuilder(context, state, const JoinPage()),
+    ),
+    GoRoute(
+      path: '/join/:code',
+      pageBuilder: (context, state) => defaultPageBuilder(
+        context,
+        state,
+        JoinPage(
+          code: state.pathParameters['code'],
+          linkHost: state.uri.queryParameters['from'],
+        ),
+      ),
+    ),
