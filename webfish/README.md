@@ -16,7 +16,8 @@ FluffyChat updates to a plain merge of the new release tag.
 |---|---|
 | `brand.env` | The brand values: app name, homeserver, welcome text, colours, Android application ID, source-code URL. Each can be overridden from the environment at build time. |
 | `apply.sh` | Applies the overlay onto a clean tree. It stops with an error when upstream changed a line it patches. |
-| `overlay/` | Icons and logos. It mirrors the repository tree and is copied over it. |
+| `overlay/` | Icons, logos and our own source files (`lib/pages/join/`: the invite screen). It mirrors the repository tree and is copied over it. |
+| `patches/` | Pieces of code that `apply.sh` inserts into upstream files (routes, the link redirect, a button, the Android intent filter). |
 | `make-icons.py` | Regenerates `overlay/` from `logo-src.jpg` (needs Pillow). |
 | `config.template.json` | The web runtime config; `apply.sh` writes it to `web/config.json`. |
 | `decisions.md` | The decisions about this repository. |
@@ -31,6 +32,8 @@ FluffyChat updates to a plain merge of the new release tag.
 - **Homeserver:** with `WEBFISH_HOMESERVER` set, that server is compiled in as the default and as the preset, so the app skips the server picker and goes straight to the login form. Empty (the default in this repo) leaves FluffyChat's picker.
 - **No key-setup screen after login:** FluffyChat sends every new login to "Set up crypto identity" (a recovery key). Our homeserver runs without end-to-end encryption, so the overlay sends the user to the chats instead. The screen stays reachable from the settings; `WEBFISH_KEY_SETUP_AFTER_LOGIN=1` restores upstream's behaviour.
 - **Fix for "Add account" with a preset homeserver:** upstream v2.11.6 builds a login route that does not exist (`/rooms/settings/login`) and shows "Page Not Found". The overlay corrects the route. Worth offering upstream.
+- **Invites by code and QR code:** a screen "Ik heb een code" (`/join`, button on the first screen). The person types the code from their agency, chooses a password, and the app logs in with their email address and goes to the chats. It talks to the chat server's invite API (`GET` and `POST /api/chat/invite`). The texts are Dutch and fixed in the file for now.
+- **Invite links open the app (Android App Links):** the QR code holds `https://<chat host>/join/<code>`. With `WEBFISH_HOMESERVER` (or `WEBFISH_JOIN_HOST`) set, the app registers for that host's `/join` links with `autoVerify`, and opens the invite screen with the code filled in. A link to another host than the app's own server is refused. See "Invite links" below.
 - **Android application ID:** `be.webfish.chat.dev`, a placeholder for test builds. The final ID is permanent once the app is on Google Play.
 - **Source-code link:** points at this fork, as the AGPL requires.
 
@@ -49,6 +52,26 @@ On the web, `web/config.json` is read at start-up, so the name, homeserver, welc
 changed on the server without a rebuild. Note that the app keeps settings in browser local storage, and a
 stored value wins over `config.json`: test config changes in a fresh browser profile.
 
+## Invite links (Android App Links)
+
+For the phone to open `https://<chat host>/join/<code>` in the app instead of the browser, three things must agree:
+
+1. **The app** has the intent filter for that host (`apply.sh`, step 8).
+2. **The host** serves `https://<chat host>/.well-known/assetlinks.json` naming the application ID and the **SHA-256 of the key the APK is signed with**. The chat server makes that file from its settings.
+3. **The signing key is the same for every build.** A debug build signed with a key of its own each time never verifies. Use one fixed keystore, kept out of Git: a debug-only one for test builds; the release key is a separate decision.
+
+Android checks this when the app is installed. Check and help it on a test phone:
+
+```sh
+adb shell pm get-app-links <application ID>                  # "verified" for the host = it worked
+adb shell pm verify-app-links --re-verify <application ID>   # ask again (wait some seconds)
+adb shell am start -a android.intent.action.VIEW -d https://<chat host>/join/ABCDE23456   # must open the app
+```
+
+On phones with Google Play services the check is done by Google's servers, which **cannot reach a host that is only on a VPN**: there the link stays unverified. For a test, allow it by hand: `adb shell pm set-app-links-user-selection --user 0 --package <application ID> true <chat host>`, or in the phone's settings: the app → "Open by default" → add the link. A phone without Google services fetches the file itself, over the VPN.
+
+Without the app, or unverified, the link opens the chat server's invite page in the browser, which works the same and offers the app.
+
 ## Updating to a new FluffyChat release
 
 1. Once per clone: `git remote add upstream https://github.com/krille-chan/fluffychat`. Then `git fetch upstream --tags` and merge the release tag into the Webfish branch. Only `webfish/` is ours, so there is nothing to conflict with. Do it on a branch with a pull request; `main` moves only when the owner merges.
@@ -57,7 +80,9 @@ stored value wins over `config.json`: test config changes in a fresh browser pro
 
 ## Not done yet
 
-- iOS: see [ios.md](ios.md).
+- iOS: see [ios.md](ios.md), also for Universal Links (the iOS side of invite links).
+- The invite screen is not run on a phone yet (analysed with `flutter analyze` only): it needs a new build. Its texts are Dutch only, not in the l10n files.
+- A camera scanner inside the app. Not needed for App Links (the phone's own camera opens the link), but useful where links don't verify.
 - The final Android application ID (the owner's choice; `be.webfish.chat.dev` is a placeholder).
 - Push notifications: the app still points at FluffyChat's push gateway, which does not work for another application ID. Needs our own gateway (Sygnal) and Firebase/APNs credentials.
 - URL schemes for deep links and single sign-on (`im.fluffychat`, `im.fluffychat.auth`) and the Kotlin namespace are upstream's.

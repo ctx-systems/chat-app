@@ -1,0 +1,9 @@
+            <!-- Webfish: an invite link or QR code opens the app (Android App Links). Android checks
+                 https://@JOIN_HOST@/.well-known/assetlinks.json for this app's ID and signing key. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="@JOIN_HOST@" android:pathPrefix="/join" />
+            </intent-filter>
+

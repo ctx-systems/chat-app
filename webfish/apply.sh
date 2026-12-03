@@ -78,4 +78,35 @@ sub lib/utils/sign_in_flows/check_homeserver.dart \
   "s/if (pathSegments.last != 'home') pathSegments.removeLast();/if (pathSegments.last == 'sign_in' \\|\\| pathSegments.last == 'sign_up') {pathSegments.removeLast();}/" \
   "pathSegments.last == 'sign_up') {pathSegments.removeLast();}"
 
+# 8. Invites by code and QR code: the page webfish/overlay/lib/pages/join/join_page.dart (copied in
+#    step 1) gets its routes, a button on the first screen, and, when the app has its own server,
+#    an Android App Link so https://<chat host>/join/<code> opens the app. The pieces are in
+#    webfish/patches/; each anchor line must still exist upstream.
+# ins <file> <sed address of the anchor line> <patch file> <text that must be in the file afterwards>
+ins() {
+  sed -i "$2 r $HERE/patches/$3" "$1"
+  grep -qF -- "$4" "$1" || { echo "webfish/apply.sh: could not patch $1 with $3 (anchor gone?)" >&2; exit 1; }
+}
+R=lib/config/routes.dart
+sub $R "s|^import 'package:fluffychat/pages/login/login.dart';|import 'package:fluffychat/pages/join/join_page.dart';\n&|" "pages/join/join_page.dart"
+ins $R "/static final List<RouteBase> routes = \[/" join-routes.dart.txt "path: '/join/:code'"
+# in front of the router's other redirects
+A=lib/widgets/fluffy_chat_app.dart
+ins $A "/^    redirect: (context, state) {\$/" join-redirect.dart.txt "pathSegments.first == 'join'"
+# under the "Sign in" button: the anchor is its child line, the patch goes after the closing line
+I=lib/pages/intro/intro_page.dart
+sed -i "/child: Text(L10n.of(context).signIn),/{n;r $HERE/patches/join-intro-button.dart.txt
+}" $I
+grep -qF "context.go('/join')" $I || { echo "webfish/apply.sh: could not add the code button to $I" >&2; exit 1; }
+JOIN_HOST="${WEBFISH_JOIN_HOST:-$WEBFISH_HOMESERVER}"
+if [ -n "$JOIN_HOST" ]; then
+  M=android/app/src/main/AndroidManifest.xml
+  sed "s|@JOIN_HOST@|$(esc "$JOIN_HOST")|g" "$HERE/patches/join-intent-filter.xml.txt" > /tmp/webfish-join-filter.xml
+  # the anchor line is inside the main activity; the filter goes in front of it
+  LINE=$(grep -n -m1 -F '<!-- App can open on notification action -->' $M | cut -d: -f1)
+  [ -n "$LINE" ] || { echo "webfish/apply.sh: no anchor for the invite link filter in $M" >&2; exit 1; }
+  sed -i "$((LINE - 1)) r /tmp/webfish-join-filter.xml" $M
+  grep -qF "android:host=\"$JOIN_HOST\" android:pathPrefix=\"/join\"" $M || { echo "webfish/apply.sh: could not add the invite link filter to $M" >&2; exit 1; }
+fi
+
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"

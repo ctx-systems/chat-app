@@ -1,0 +1,14 @@
+      // Webfish: an invite link (https://<chat host>/join/<code>) opened the app. Keep the path,
+      // and pass the link's host on so the page can check it against the app's own server.
+      if (state.uri.scheme.startsWith('http') &&
+          state.uri.pathSegments.isNotEmpty &&
+          state.uri.pathSegments.first == 'join') {
+        final code = state.uri.pathSegments.length > 1
+            ? state.uri.pathSegments[1]
+            : '';
+        return Uri(
+          path: code.isEmpty ? '/join' : '/join/$code',
+          queryParameters: {'from': state.uri.host},
+        ).toString();
+      }
+
