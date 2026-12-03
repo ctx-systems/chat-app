@@ -29,6 +29,7 @@ FluffyChat updates to a plain merge of the new release tag.
 - **Logo and icons:** the in-app logo, web favicon and PWA icons, the Android launcher (adaptive and monochrome), notification and splash icons.
 - **Welcome text:** Dutch, on the first screen.
 - **Homeserver:** with `WEBFISH_HOMESERVER` set, that server is compiled in as the default and as the preset, so the app skips the server picker and goes straight to the login form. Empty (the default in this repo) leaves FluffyChat's picker.
+- **No key-setup screen after login:** FluffyChat sends every new login to "Set up crypto identity" (a recovery key). Our homeserver runs without end-to-end encryption, so the overlay sends the user to the chats instead. The screen stays reachable from the settings; `WEBFISH_KEY_SETUP_AFTER_LOGIN=1` restores upstream's behaviour.
 - **Android application ID:** `be.webfish.chat.dev`, a placeholder for test builds. The final ID is permanent once the app is on Google Play.
 - **Source-code link:** points at this fork, as the AGPL requires.
 
@@ -56,6 +57,7 @@ stored value wins over `config.json`: test config changes in a fresh browser pro
 ## Not done yet
 
 - iOS: see [ios.md](ios.md).
+- The final Android application ID (the owner's choice; `be.webfish.chat.dev` is a placeholder).
 - Push notifications: the app still points at FluffyChat's push gateway, which does not work for another application ID. Needs our own gateway (Sygnal) and Firebase/APNs credentials.
 - URL schemes for deep links and single sign-on (`im.fluffychat`, `im.fluffychat.auth`) and the Kotlin namespace are upstream's.
 - FluffyChat-specific screens and links: the "support FluffyChat" entry, help, changelog and tutorial links, and the invite text that mentions fluffychat.im.

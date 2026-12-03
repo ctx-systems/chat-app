@@ -60,4 +60,15 @@ sub android/app/build.gradle.kts "s|applicationId = \"chat.fluffy.fluffychat\"|a
 sed -i "s|\bFluffyChat\b|$NAME|g" lib/l10n/*.arb
 ! grep -q '": ".*\bFluffyChat\b' lib/l10n/intl_en.arb || { echo "webfish/apply.sh: FluffyChat still in intl_en.arb" >&2; exit 1; }
 
+# 6. No "Set up crypto identity" screen after login. The Webfish homeserver runs without end-to-end
+#    encryption, so the recovery-key step only confuses clients. After login the app goes to the chats.
+#    The screen itself stays reachable from the settings. Set WEBFISH_KEY_SETUP_AFTER_LOGIN=1 to keep it.
+if [ "$WEBFISH_KEY_SETUP_AFTER_LOGIN" != "1" ]; then
+  for f in lib/pages/login/login.dart lib/widgets/matrix.dart \
+           lib/utils/sign_in_flows/check_homeserver.dart lib/pages/intro/intro_page_presenter.dart; do
+    grep -q "go('/backup')" "$f" || { echo "webfish/apply.sh: no go('/backup') in $f any more; check the login flow" >&2; exit 1; }
+    sed -i "s|go('/backup')|go('/rooms')|" "$f"
+  done
+fi
+
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"

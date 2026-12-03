@@ -3,7 +3,7 @@
 Nothing for iOS is built or changed yet. The overlay leaves `ios/` as upstream has it.
 
 ## From the owner
-- **An Apple Developer Program membership for the company** (99 USD a year; enrolling as an organisation needs a D-U-N-S number and takes days to weeks).
+- **The Apple Developer account.** The owner has one. Still to confirm: whether it is enrolled as a company or as an individual. The seller name in the App Store is the enrolled name, and moving to a company enrolment needs a D-U-N-S number and takes days to weeks.
 - **Bundle identifiers**, permanent once in the App Store: the app, plus the share extension and the notification service extension, and an app group they share.
 - **A check of Apple's terms against the AGPL** before the first App Store submission. TestFlight for internal testers can come first.
 
