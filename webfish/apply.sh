@@ -214,6 +214,22 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   hide $S "onPressed: () => FluffyShare.share(mxid, context)," 1 "TextButton("
   # first screen: no three-dot menu (restore a backup file, about); privacy stays below the card
   hide lib/pages/intro/intro_page.dart "useRootNavigator: true," 1 "PopupMenuButton("
+  # settings > security: no key sharing, no public keys, no "export session and wipe device", and no
+  # "delete account" (an account is removed by the company, so its register stays right)
+  Y=lib/pages/settings_security/settings_security_view.dart
+  hide $Y "L10n.of(context).shareKeysWith," 3 "Divider("
+  hide $Y "L10n.of(context).shareKeysWith," 2 "ListTile("
+  hide $Y "child: DropdownButton<ShareKeysWith>(" 6 "ListTile("
+  hide $Y "title: Text(L10n.of(context).yourPublicKey)," 1 "ListTile("
+  hide $Y "title: Text(L10n.of(context).deviceIdentityKey)," 1 "ListTile("
+  hide $Y "L10n.of(context).dehydrate," 4 "ListTile("
+  hide $Y "L10n.of(context).deleteAccount," 4 "ListTile("
+  # settings > chat: no "hide rooms that are in a space", no custom emoji packs
+  H=lib/pages/settings_chat/settings_chat_view.dart
+  hide $H "title: L10n.of(context).hideRoomsInSpaces," 1 "SettingsSwitchListTile.adaptive("
+  hide $H "L10n.of(context).customEmojisAndStickers," 3 "Divider("
+  hide $H "L10n.of(context).customEmojisAndStickers," 2 "ListTile("
+  hide $H "title: Text(L10n.of(context).customEmojisAndStickers)," 1 "ListTile("
 fi
 
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
