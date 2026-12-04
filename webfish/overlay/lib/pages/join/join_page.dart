@@ -13,6 +13,12 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+/// Dutch first: English on a device that is set to English, Dutch for everyone else.
+String webfishText(String nl, String en) =>
+    WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'en'
+    ? en
+    : nl;
+
 /// An invite by code or QR code.
 ///
 /// The QR code holds `https://<chat host>/join/<code>`. With Android App Links the phone opens
@@ -61,6 +67,11 @@ class _JoinPageState extends State<JoinPage> {
 
   Uri _api(String path) => Uri.https(_server, path);
 
+  static String _unreachable() => webfishText(
+    'De chatserver is niet bereikbaar. Probeer het zo nog eens.',
+    'The chat server cannot be reached. Please try again in a moment.',
+  );
+
   /// The bare code out of what was typed or scanned: capitals and digits only.
   static String _clean(String input) =>
       input.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
@@ -71,7 +82,10 @@ class _JoinPageState extends State<JoinPage> {
     final code = _clean(widget.code ?? '');
     final host = widget.linkHost;
     if (host != null && host.isNotEmpty && host != _server) {
-      _error = 'Deze uitnodiging is voor een andere server ($host).';
+      _error = webfishText(
+        'Deze uitnodiging is voor een andere server ($host).',
+        'This invitation is for another server ($host).',
+      );
     } else if (code.isNotEmpty) {
       _code.text = code;
       WidgetsBinding.instance.addPostFrameCallback((_) => _lookUp());
@@ -93,13 +107,20 @@ class _JoinPageState extends State<JoinPage> {
     } catch (_) {
       // not JSON
     }
-    return 'Er ging iets mis (${response.statusCode}).';
+    return webfishText(
+      'Er ging iets mis (${response.statusCode}).',
+      'Something went wrong (${response.statusCode}).',
+    );
   }
 
   Future<void> _lookUp() async {
     final code = _clean(_code.text);
     if (code.length != 10) {
-      setState(() => _error = 'De code heeft 10 tekens (XXXXX-XXXXX).');
+      setState(() => _error = webfishText(
+          'De code heeft 10 tekens (XXXXX-XXXXX).',
+          'The code has 10 characters (XXXXX-XXXXX).',
+        ),
+      );
       return;
     }
     setState(() {
@@ -126,8 +147,7 @@ class _JoinPageState extends State<JoinPage> {
       );
     } catch (e) {
       setState(
-        () => _error =
-            'De chatserver is niet bereikbaar. Probeer het zo nog eens.',
+        () => _error = _unreachable(),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -141,12 +161,19 @@ class _JoinPageState extends State<JoinPage> {
     if (password.length < invite.minPassword) {
       setState(
         () => _error =
-            'Kies een wachtwoord van minstens ${invite.minPassword} tekens.',
+            webfishText(
+              'Kies een wachtwoord van minstens ${invite.minPassword} tekens.',
+              'Choose a password of at least ${invite.minPassword} characters.',
+            ),
       );
       return;
     }
     if (password != _again.text) {
-      setState(() => _error = 'De twee wachtwoorden zijn niet gelijk.');
+      setState(() => _error = webfishText(
+          'De twee wachtwoorden zijn niet gelijk.',
+          'The two passwords are not the same.',
+        ),
+      );
       return;
     }
     final matrix = Matrix.of(context);
@@ -195,13 +222,19 @@ class _JoinPageState extends State<JoinPage> {
     } on MatrixException catch (e) {
       setState(
         () => _error =
-            'Je wachtwoord is opgeslagen, maar inloggen lukte niet: ${e.errorMessage}',
+            webfishText(
+              'Je wachtwoord is opgeslagen, maar inloggen lukte niet: ${e.errorMessage}',
+              'Your password is saved, but signing in failed: ${e.errorMessage}',
+            ),
       );
     } catch (e) {
       setState(
         () => _error = _passwordSet
-            ? 'Je wachtwoord is opgeslagen, maar inloggen lukte niet. Probeer het opnieuw.'
-            : 'De chatserver is niet bereikbaar. Probeer het zo nog eens.',
+            ? webfishText(
+                'Je wachtwoord is opgeslagen, maar inloggen lukte niet. Probeer het opnieuw.',
+                'Your password is saved, but signing in failed. Please try again.',
+              )
+            : _unreachable(),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -234,15 +267,20 @@ class _JoinPageState extends State<JoinPage> {
               : () => context.canPop() ? context.pop() : context.go('/'),
         ),
         title: Text(
-          invite == null ? 'Ik heb een code' : 'Welkom, ${invite.name}',
+          invite == null
+              ? webfishText('Ik heb een code', 'I have a code')
+              : webfishText('Welkom, ${invite.name}', 'Welcome, ${invite.name}'),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
           if (invite == null) ...[
-            const Text(
-              'Vul de code in die je hebt gekregen, of scan de QR-code met de camera van je telefoon.',
+            Text(
+              webfishText(
+                'Vul de code in die je hebt gekregen, of scan de QR-code met de camera van je telefoon.',
+                'Enter the code you were given, or scan the QR code with your phone\'s camera.',
+              ),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -261,7 +299,10 @@ class _JoinPageState extends State<JoinPage> {
             ),
           ] else ...[
             Text(
-              'Kies een wachtwoord. Daarna log je in met ${invite.email} en dit wachtwoord.',
+              webfishText(
+                'Kies een wachtwoord. Daarna log je in met ${invite.email} en dit wachtwoord.',
+                'Choose a password. After that you sign in with ${invite.email} and this password.',
+              ),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -272,8 +313,11 @@ class _JoinPageState extends State<JoinPage> {
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
-                labelText: 'Wachtwoord',
-                helperText: 'Minstens ${invite.minPassword} tekens',
+                labelText: webfishText('Wachtwoord', 'Password'),
+                helperText: webfishText(
+                  'Minstens ${invite.minPassword} tekens',
+                  'At least ${invite.minPassword} characters',
+                ),
                 prefixIcon: const Icon(Icons.lock_outlined),
               ),
             ),
@@ -285,9 +329,9 @@ class _JoinPageState extends State<JoinPage> {
               autofillHints: const [AutofillHints.newPassword],
               textInputAction: TextInputAction.go,
               onSubmitted: (_) => _choosePassword(),
-              decoration: const InputDecoration(
-                labelText: 'Nog een keer',
-                prefixIcon: Icon(Icons.lock_outlined),
+              decoration: InputDecoration(
+                labelText: webfishText('Nog een keer', 'Once more'),
+                prefixIcon: const Icon(Icons.lock_outlined),
               ),
             ),
           ],
@@ -308,8 +352,11 @@ class _JoinPageState extends State<JoinPage> {
                 ? const LinearProgressIndicator()
                 : Text(
                     invite == null
-                        ? 'Verder'
-                        : 'Wachtwoord opslaan en naar de chat',
+                        ? webfishText('Verder', 'Continue')
+                        : webfishText(
+                            'Wachtwoord opslaan en naar de chat',
+                            'Save password and go to the chat',
+                          ),
                   ),
           ),
         ],
