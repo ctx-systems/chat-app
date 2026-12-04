@@ -239,6 +239,15 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   hide lib/utils/error_reporter.dart "final existingIssueUrl = stackTrace == null" 2 "AdaptiveDialogAction("
   sub lib/l10n/intl_en.arb 's|^\( *"reportErrorDescription": \)".*",$|\1"Something went wrong. Please try again in a moment.",|' '"reportErrorDescription": "Something went wrong. Please try again in a moment.",'
   sub lib/l10n/intl_nl.arb 's|^\( *"reportErrorDescription": \)".*",$|\1"Er ging iets mis. Probeer het zo nog eens.",|' '"reportErrorDescription": "Er ging iets mis. Probeer het zo nog eens.",'
+  # logging out: no warning about a chat backup and encrypted messages (there are none to lose)
+  sub lib/l10n/intl_en.arb 's|^\( *"noBackupWarning": \)".*",$|\1"You can sign in again with your email address and password.",|' '"noBackupWarning": "You can sign in again with your email address and password.",'
+  sub lib/l10n/intl_nl.arb 's|^\( *"noBackupWarning": \)".*",$|\1"Je kunt daarna weer inloggen met je e-mailadres en wachtwoord.",|' '"noBackupWarning": "Je kunt daarna weer inloggen met je e-mailadres en wachtwoord.",'
+  # settings > security: no "share crash reports with the developers" (they would go to FluffyChat's)
+  hide $Y "title: L10n.of(context).shareCrashReports," 1 "SettingsSwitchListTile.adaptive("
+  # first screen: the welcome line in English on an English device (WEBFISH_WELCOME_TEXT_EN)
+  if [ -n "$WEBFISH_WELCOME_TEXT_EN" ]; then
+    sub lib/pages/intro/intro_page.dart "s|^\( *\)welcomeText ?? L10n.of(context).appDescription,\$|\1webfishText(welcomeText ?? L10n.of(context).appDescription, '$(esc "$WEBFISH_WELCOME_TEXT_EN")'),|" "webfishText(welcomeText ?? L10n.of(context).appDescription,"
+  fi
 fi
 
 # 12. The company above the chats: its logo, name, free text, phone, email and website
