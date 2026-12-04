@@ -98,6 +98,8 @@ I=lib/pages/intro/intro_page.dart
 sed -i "/child: Text(L10n.of(context).signIn),/{n;r $HERE/patches/join-intro-button.dart.txt
 }" $I
 grep -qF "context.go('/join')" $I || { echo "webfish/apply.sh: could not add the code button to $I" >&2; exit 1; }
+# the button's text comes from the invite page (Dutch, or English on an English device)
+sub $I "s|^import 'package:fluffychat/pages/intro/flows/restore_backup_flow.dart';|import 'package:fluffychat/pages/join/join_page.dart';\n&|" "pages/join/join_page.dart"
 JOIN_HOST="${WEBFISH_JOIN_HOST:-$WEBFISH_HOMESERVER}"
 if [ -n "$JOIN_HOST" ]; then
   M=android/app/src/main/AndroidManifest.xml
