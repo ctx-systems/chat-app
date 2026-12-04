@@ -250,10 +250,10 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   fi
 fi
 
-# 12. The company above the chats: its logo, name, free text, phone, email and website
-#     (webfish/overlay/lib/widgets/company_card.dart, copied in by step 1). A company is a space the
-#     chat server makes; its contact details are in a state event of their own, which the app must be
-#     told to keep.
+# 12. The company above the chats: its logo, name, free text and website
+#     (webfish/overlay/lib/widgets/company_card.dart, copied in by step 1). The chat server writes the
+#     company's details into each chat as a state event of its own, which the app must be told to keep.
+#     Someone in several companies first chooses one from a grid.
 B=lib/pages/chat_list/chat_list_body.dart
 sub $B "s|^import 'package:fluffychat/widgets/avatar.dart';|&\nimport 'package:fluffychat/widgets/company_card.dart';|" "widgets/company_card.dart"
 sub $B "s|^\( *\)ChatListHeader(controller: controller),\$|&\n\1if (!controller.isSearchMode)\n\1  SliverToBoxAdapter(\n\1    // not const: built again when the rooms arrive\n\1    child: CompanyCard(\n\1      chosen: controller.activeSpaceId,\n\1      onChoose: controller.setActiveSpace,\n\1      onBack: controller.clearActiveSpace,\n\1    ),\n\1  ),|" \
@@ -262,6 +262,10 @@ sub $B "s|^\( *\)ChatListHeader(controller: controller),\$|&\n\1if (!controller.
 # space". Upstream's own page for a space (its rooms from the server, join buttons, space settings)
 # is not used; the chat list shows the chosen company's card and chats instead.
 sub $B "s|^\( *\)if (activeSpace != null) {\$|\1if (false \&\& activeSpace != null) { // webfish: a company is a page of our own|" "webfish: a company is a page of our own"
+# choosing a company works with its id, which is not a room this person is in
+sub lib/pages/chat_list/chat_list.dart "s|getRoomById(spaceId)!.postLoad();|getRoomById(spaceId)?.postLoad(); // webfish: a company id|" "getRoomById(spaceId)?.postLoad(); // webfish: a company id"
+# one picture per chat: not the space's picture behind the chat's own
+sub $B "s|^\( *\)space: space,\$|\1space: null, // webfish: one picture per chat|" "space: null, // webfish: one picture per chat"
 # on the grid an empty list of other chats is normal: no "no more chats found" picture; and the
 # filter chips count the chats on screen, not the companies
 sub $B "s|^\( *\)rooms.isEmpty \&\&\$|& !CompanyCard.onGrid(client, controller.activeSpaceId) \&\&|" "!CompanyCard.onGrid(client, controller.activeSpaceId) &&"

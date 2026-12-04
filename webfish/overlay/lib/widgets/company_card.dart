@@ -6,19 +6,41 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
-/// The companies someone was invited by, above their chats.
+/// A company someone was invited by, as their chats describe it.
 ///
-/// A company is a space the chat server makes: its name, picture and topic
-/// are the company's name, logo and free text; phone, email and website are
-/// in the state event [CompanyCard.profileEvent]. The chats of the company
-/// are the space's children.
+/// The chat server writes the state event [CompanyCard.profileEvent] into
+/// every chat of a company: `id`, `name`, `about`, `logo` (mxc) and `website`.
+/// Chats with the same `id` are one company. People of different chats share
+/// no room, so the company is never a room of its own for a client.
+class Company {
+  final String id, name, about, website;
+  final Uri? logo;
+  const Company(this.id, this.name, this.about, this.website, this.logo);
+
+  static Company? of(Room room) {
+    final content = room.getState(CompanyCard.profileEvent)?.content;
+    final id = content?.tryGet<String>('id') ?? '';
+    if (content == null || id.isEmpty) return null;
+    String field(String key) => content.tryGet<String>(key)?.trim() ?? '';
+    final logo = Uri.tryParse(field('logo'));
+    return Company(
+      id,
+      field('name'),
+      field('about'),
+      field('website'),
+      logo != null && logo.isScheme('mxc') ? logo : null,
+    );
+  }
+}
+
+/// The companies above the chats.
 ///
 /// - in no company: nothing
-/// - in one: its card, and all chats below
-/// - in several: a grid to choose from; a chosen company shows its card and
-///   only its own chats, with a way back to the grid
+/// - in one: a small bar with its logo, name and text; all chats below
+/// - in several: a grid to choose from and nothing else; a chosen company
+///   shows its bar and only its own chats, with a way back to the grid
 class CompanyCard extends StatelessWidget {
-  /// The chosen company (the chat list's active space), or null.
+  /// The chosen company's id (the chat list's "active space"), or null.
   final String? chosen;
   final void Function(String companyId) onChoose;
   final VoidCallback onBack;
@@ -33,32 +55,37 @@ class CompanyCard extends StatelessWidget {
 
   static const String profileEvent = 'systems.ctx.company';
 
-  static List<Room> companies(Client client) => client.rooms
-      .where((room) => room.isSpace && room.membership == Membership.join)
-      .toList();
+  /// What is chosen for the chats that belong to no company.
+  static const String others = '-';
 
-  static bool _has(Room company, Room room) =>
-      company.spaceChildren.any((child) => child.roomId == room.id);
+  static Iterable<Room> _chats(Client client) => client.rooms.where(
+    (room) => !room.isSpace && room.membership == Membership.join,
+  );
 
-  /// Whether a room belongs in the chat list right now.
-  static bool shows(Room room, Client client, String? chosen) {
-    if (room.isSpace) return false; // a company is the card, never a row
-    final all = companies(client);
-    if (all.length < 2) return true;
-    final company = all.where((c) => c.id == chosen).firstOrNull;
-    // on the grid: only the chats that belong to no company
-    if (company == null) return !all.any((c) => _has(c, room));
-    return _has(company, room);
+  static List<Company> companies(Client client) {
+    final byId = <String, Company>{};
+    for (final room in _chats(client)) {
+      final company = Company.of(room);
+      if (company != null) byId.putIfAbsent(company.id, () => company);
+    }
+    return byId.values.toList()..sort((a, b) => a.name.compareTo(b.name));
   }
 
   /// Whether the grid is on screen: several companies and none chosen.
-  static bool onGrid(Client client, String? chosen) {
-    final all = companies(client);
-    return all.length > 1 && !all.any((c) => c.id == chosen);
+  static bool onGrid(Client client, String? chosen) =>
+      companies(client).length > 1 && chosen == null;
+
+  /// Whether a room belongs in the chat list right now.
+  static bool shows(Room room, Client client, String? chosen) {
+    if (room.isSpace) return false; // a company is never a row
+    if (companies(client).length < 2) return true;
+    if (chosen == null) return false; // the grid: choose first
+    final id = Company.of(room)?.id;
+    return chosen == others ? id == null : id == chosen;
   }
 
-  static int _unread(Room company, Client client) => client.rooms
-      .where((room) => !room.isSpace && _has(company, room))
+  static int _unread(Client client, String? companyId) => _chats(client)
+      .where((room) => Company.of(room)?.id == companyId)
       .fold(0, (sum, room) => sum + room.notificationCount);
 
   @override
@@ -66,45 +93,39 @@ class CompanyCard extends StatelessWidget {
     final client = Matrix.of(context).client;
     final all = CompanyCard.companies(client);
     if (all.isEmpty) return const SizedBox.shrink();
-    if (all.length == 1) return _Company(all.single);
+    if (all.length == 1) return _Bar(all.single);
 
-    final company = all.where((c) => c.id == chosen).firstOrNull;
-    if (company != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: TextButton.icon(
-              onPressed: onBack,
-              icon: const Icon(Icons.arrow_back_outlined),
-              label: Text(webfishText('Alle bedrijven', 'All companies')),
-            ),
-          ),
-          _Company(company),
-        ],
-      );
+    final chosen = this.chosen;
+    if (chosen != null) {
+      final company = all.where((c) => c.id == chosen).firstOrNull;
+      return _Bar(company, onBack: onBack);
     }
 
+    final hasOthers = _chats(client).any((room) => Company.of(room) == null);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: GridView.extent(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        maxCrossAxisExtent: 180,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
+        maxCrossAxisExtent: 120,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
         children: [
           for (final c in all)
             _Tile(
               onTap: () => onChoose(c.id),
-              unread: CompanyCard._unread(c, client),
-              label: c.getLocalizedDisplayname(),
-              child: Avatar(
-                mxContent: c.avatar,
-                name: c.getLocalizedDisplayname(),
-                size: 64,
+              unread: CompanyCard._unread(client, c.id),
+              label: c.name,
+              child: Avatar(mxContent: c.logo, name: c.name, size: 44),
+            ),
+          if (hasOthers)
+            _Tile(
+              onTap: () => onChoose(CompanyCard.others),
+              unread: CompanyCard._unread(client, null),
+              label: webfishText('Andere chats', 'Other chats'),
+              child: const CircleAvatar(
+                radius: 22,
+                child: Icon(Icons.forum_outlined, size: 22),
               ),
             ),
           _Tile(
@@ -113,11 +134,88 @@ class CompanyCard extends StatelessWidget {
             onTap: () => context.push('/join'),
             label: webfishText('Bedrijf toevoegen', 'Add a company'),
             child: const CircleAvatar(
-              radius: 32,
-              child: Icon(Icons.add_outlined, size: 32),
+              radius: 22,
+              child: Icon(Icons.add_outlined, size: 22),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One line of company: logo, name, a line or two of its text, its website.
+/// With [onBack]: the way back to the grid in front. Without a company: the
+/// chats that belong to none.
+class _Bar extends StatelessWidget {
+  final Company? company;
+  final VoidCallback? onBack;
+  const _Bar(this.company, {this.onBack});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final company = this.company;
+    final onBack = this.onBack;
+    final name =
+        company?.name ?? webfishText('Andere chats', 'Other chats');
+    final about = company?.about ?? '';
+    final website = Uri.tryParse(company?.website ?? '');
+    final hasWebsite =
+        website != null &&
+        (website.isScheme('https') || website.isScheme('http'));
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: Material(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(onBack == null ? 12 : 0, 8, 4, 8),
+          child: Row(
+            children: [
+              if (onBack != null)
+                IconButton(
+                  tooltip: webfishText('Alle bedrijven', 'All companies'),
+                  onPressed: onBack,
+                  icon: const Icon(Icons.arrow_back_outlined),
+                ),
+              if (company != null) ...[
+                Avatar(mxContent: company.logo, name: name, size: 36),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      style: theme.textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (about.isNotEmpty)
+                      Text(
+                        about,
+                        style: theme.textTheme.bodySmall,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+              if (hasWebsite)
+                IconButton(
+                  tooltip: website.host.replaceFirst(RegExp(r'^www\.'), ''),
+                  onPressed: () => launchUrlString(website.toString()),
+                  icon: const Icon(Icons.language_outlined),
+                )
+              else
+                const SizedBox(width: 8),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -140,12 +238,12 @@ class _Tile extends StatelessWidget {
     final theme = Theme.of(context);
     return Material(
       color: theme.colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.hardEdge,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(6),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -154,10 +252,10 @@ class _Tile extends StatelessWidget {
                 label: Text('$unread'),
                 child: child,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               Text(
                 label,
-                style: theme.textTheme.titleMedium,
+                style: theme.textTheme.labelMedium,
                 maxLines: 2,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
@@ -168,94 +266,4 @@ class _Tile extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Company extends StatelessWidget {
-  final Room company;
-  const _Company(this.company);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final name = company.getLocalizedDisplayname();
-    final about = company.topic.trim();
-    final profile = company.getState(CompanyCard.profileEvent)?.content;
-    String field(String key) => profile?.tryGet<String>(key)?.trim() ?? '';
-    final phone = field('phone');
-    final email = field('email');
-    final website = field('website');
-    final web = Uri.tryParse(website);
-    final isWeb = web != null && (web.isScheme('https') || web.isScheme('http'));
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      child: Material(
-        color: theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Avatar(mxContent: company.avatar, name: name, size: 56),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Text(
-                      name,
-                      style: theme.textTheme.titleLarge,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              if (about.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(about, style: theme.textTheme.bodyMedium),
-              ],
-              if (phone.isNotEmpty || email.isNotEmpty || isWeb) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    if (phone.isNotEmpty)
-                      _Contact(
-                        Icons.call_outlined,
-                        phone,
-                        'tel:${phone.replaceAll(RegExp(r'[^0-9+]'), '')}',
-                      ),
-                    if (email.isNotEmpty)
-                      _Contact(Icons.mail_outlined, email, 'mailto:$email'),
-                    if (isWeb)
-                      _Contact(
-                        Icons.language_outlined,
-                        web.host.replaceFirst(RegExp(r'^www\.'), ''),
-                        website,
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Contact extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String url;
-  const _Contact(this.icon, this.label, this.url);
-
-  @override
-  Widget build(BuildContext context) => ActionChip(
-    avatar: Icon(icon, size: 18),
-    label: Text(label),
-    onPressed: () => launchUrlString(url),
-  );
 }
