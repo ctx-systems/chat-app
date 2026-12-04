@@ -256,10 +256,21 @@ fi
 #     told to keep.
 B=lib/pages/chat_list/chat_list_body.dart
 sub $B "s|^import 'package:fluffychat/widgets/avatar.dart';|&\nimport 'package:fluffychat/widgets/company_card.dart';|" "widgets/company_card.dart"
-sub $B "s|^\( *\)ChatListHeader(controller: controller),\$|&\n\1if (!controller.isSearchMode \&\& controller.activeSpaceId == null)\n\1  SliverToBoxAdapter(child: CompanyCard()), // not const: built again when the rooms arrive|" \
-  "SliverToBoxAdapter(child: CompanyCard()), // not const"
+sub $B "s|^\( *\)ChatListHeader(controller: controller),\$|&\n\1if (!controller.isSearchMode)\n\1  SliverToBoxAdapter(\n\1    // not const: built again when the rooms arrive\n\1    child: CompanyCard(\n\1      chosen: controller.activeSpaceId,\n\1      onChoose: controller.setActiveSpace,\n\1      onBack: controller.clearActiveSpace,\n\1    ),\n\1  ),|" \
+  "chosen: controller.activeSpaceId,"
+# someone in several companies chooses one from a grid: that choice is the chat list's "active
+# space". Upstream's own page for a space (its rooms from the server, join buttons, space settings)
+# is not used; the chat list shows the chosen company's card and chats instead.
+sub $B "s|^\( *\)if (activeSpace != null) {\$|\1if (false \&\& activeSpace != null) { // webfish: a company is a page of our own|" "webfish: a company is a page of our own"
+# on the grid an empty list of other chats is normal: no "no more chats found" picture; and the
+# filter chips count the chats on screen, not the companies
+sub $B "s|^\( *\)rooms.isEmpty \&\&\$|& !CompanyCard.onGrid(client, controller.activeSpaceId) \&\&|" "!CompanyCard.onGrid(client, controller.activeSpaceId) &&"
+if grep -q "if (client.rooms.length > 3 && !controller.isSearchMode)" $B; then
+  sub $B "s|if (client.rooms.length > 3 \&\& !controller.isSearchMode)|if (client.rooms.where((r) => CompanyCard.shows(r, client, controller.activeSpaceId)).length > 3 \&\& !controller.isSearchMode)|" "CompanyCard.shows(r, client, controller.activeSpaceId)).length > 3"
+fi
 sub lib/utils/client_manager.dart "s|^\( *\)MatrixRtcCallMember.eventType,\$|&\n\1// The company's free text and contact details (webfish)\n\1'm.room.topic',\n\1'systems.ctx.company',|" "'systems.ctx.company',"
-# the company is the card, not also a row between the chats
-sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => !room.isSpace) // webfish: a company is the card above|" "webfish: a company is the card above"
+# the company is the card, not also a row between the chats; with several companies only the
+# chosen one's chats (on the grid: the chats that belong to none)
+sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => CompanyCard.shows(room, client, controller.activeSpaceId)) // webfish|" "CompanyCard.shows(room, client, controller.activeSpaceId)"
 
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
