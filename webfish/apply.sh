@@ -231,6 +231,11 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   hide $H "L10n.of(context).customEmojisAndStickers," 3 "Divider("
   hide $H "L10n.of(context).customEmojisAndStickers," 2 "ListTile("
   hide $H "title: Text(L10n.of(context).customEmojisAndStickers)," 1 "ListTile("
+  # the "something went wrong" dialog: no "report" (it opens FluffyChat's issue tracker), and a text
+  # that does not ask for it
+  hide lib/utils/error_reporter.dart "final existingIssueUrl = stackTrace == null" 2 "AdaptiveDialogAction("
+  sub lib/l10n/intl_en.arb 's|^\( *"reportErrorDescription": \)".*",$|\1"Something went wrong. Please try again in a moment.",|' '"reportErrorDescription": "Something went wrong. Please try again in a moment.",'
+  sub lib/l10n/intl_nl.arb 's|^\( *"reportErrorDescription": \)".*",$|\1"Er ging iets mis. Probeer het zo nog eens.",|' '"reportErrorDescription": "Er ging iets mis. Probeer het zo nog eens.",'
 fi
 
 # 12. The company above the chats: its logo, name, free text, phone, email and website
