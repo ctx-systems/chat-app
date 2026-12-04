@@ -191,7 +191,10 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   W=lib/pages/chat_list/chat_list_view.dart
   sub $W "s/FluffyThemes.isColumnMode(context) ||\$/false \&\& FluffyThemes.isColumnMode(context) || \/\/ webfish: no side rail/" \
     "false && FluffyThemes.isColumnMode(context) || // webfish: no side rail"
-  [ "$(grep -c 'webfish: no side rail' $W)" = 2 ] || { echo "webfish/apply.sh: expected two places for the side rail in $W" >&2; exit 1; }
+  sub $W "s/^\( *\)AppSettings.displayNavigationRail.value)\$/\1false) \/\/ webfish: no side rail/" "false) // webfish: no side rail"
+  [ "$(grep -c 'webfish: no side rail' $W)" = 4 ] || { echo "webfish/apply.sh: expected four places for the side rail in $W" >&2; exit 1; }
+  # and on a phone no menu icon that opens it: the search icon, as for someone in no space
+  sub lib/pages/chat_list/chat_list_header.dart "s/^\( *\): isColumnMode ||\$/\1: true || isColumnMode || \/\/ webfish: no side rail/" ": true || isColumnMode || // webfish: no side rail"
   # the menu behind your own picture: only Settings and your name (no new group, status, invite,
   # archive, "Support <app>" donation link to upstream, or a second account)
   U=lib/pages/chat_list/client_chooser_button.dart
@@ -244,8 +247,8 @@ fi
 #     told to keep.
 B=lib/pages/chat_list/chat_list_body.dart
 sub $B "s|^import 'package:fluffychat/widgets/avatar.dart';|&\nimport 'package:fluffychat/widgets/company_card.dart';|" "widgets/company_card.dart"
-sub $B "s|^\( *\)ChatListHeader(controller: controller),\$|&\n\1if (!controller.isSearchMode \&\& controller.activeSpaceId == null)\n\1  const SliverToBoxAdapter(child: CompanyCard()),|" \
-  "const SliverToBoxAdapter(child: CompanyCard()),"
+sub $B "s|^\( *\)ChatListHeader(controller: controller),\$|&\n\1if (!controller.isSearchMode \&\& controller.activeSpaceId == null)\n\1  SliverToBoxAdapter(child: CompanyCard()), // not const: built again when the rooms arrive|" \
+  "SliverToBoxAdapter(child: CompanyCard()), // not const"
 sub lib/utils/client_manager.dart "s|^\( *\)MatrixRtcCallMember.eventType,\$|&\n\1// The company's free text and contact details (webfish)\n\1'm.room.topic',\n\1'systems.ctx.company',|" "'systems.ctx.company',"
 # the company is the card, not also a row between the chats
 sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => !room.isSpace) // webfish: a company is the card above|" "webfish: a company is the card above"

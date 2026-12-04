@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 /// in the state event [CompanyCard.profileEvent]. The chats of the company
 /// are the space's children. Shows nothing for someone who is in no space.
 class CompanyCard extends StatelessWidget {
+  // Not const where it is used: it reads the rooms, so it must be built again when they change.
   const CompanyCard({super.key});
 
   static const String profileEvent = 'systems.ctx.company';
