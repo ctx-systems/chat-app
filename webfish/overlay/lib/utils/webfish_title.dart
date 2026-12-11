@@ -1,5 +1,6 @@
-import 'package:fluffychat/widgets/company_card.dart';
 import 'package:matrix/matrix.dart';
+
+import '../widgets/company_card.dart';
 
 /// A chat's title, which depends on who looks at it.
 ///
