@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Webfish
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+version = 1
+
+# The overlay: scripts, settings, notes and the Dart files it adds.
+[[annotations]]
+path = ["**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Webfish"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+# The Webfish logo and the icons made from it stay with their owner.
+[[annotations]]
+path = [
+    "logo-src.jpg",
+    "overlay/assets/logo/**",
+    "overlay/android/app/src/main/res/**",
+    "overlay/web/favicon.png",
+    "overlay/web/icons/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Webfish"
+SPDX-License-Identifier = "LicenseRef-All-Rights-Reserved"
