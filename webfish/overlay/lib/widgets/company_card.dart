@@ -1,9 +1,10 @@
-import 'package:fluffychat/pages/join/join_page.dart';
 import 'package:fluffychat/widgets/avatar.dart';
 import 'package:fluffychat/widgets/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher_string.dart';
+
+import '../pages/join/join_page.dart';
 
 /// A company someone was invited by, as their chats describe it.
 ///
