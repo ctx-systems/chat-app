@@ -198,6 +198,29 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   sub $W "s/FluffyThemes.isColumnMode(context) ||\$/Matrix.of(context).client.rooms.any((r) => r.isSpace) \&\& FluffyThemes.isColumnMode(context) ||/" \
     "rooms.any((r) => r.isSpace) && FluffyThemes.isColumnMode(context) ||"
   [ "$(grep -c 'rooms.any((r) => r.isSpace)' $W)" = 2 ] || { echo "webfish/apply.sh: expected two places for the side rail in $W" >&2; exit 1; }
+  # the menu behind your own picture: only Settings and your name (no new group, status, invite,
+  # archive, "Support <app>" donation link to upstream, or a second account)
+  U=lib/pages/chat_list/client_chooser_button.dart
+  for a in newGroup setStatus invite archive support addAccount; do
+    hide $U "value: SettingsAction.$a," 1 "PopupMenuItem("
+  done
+  # a chat's menu: details and search (no encryption screen, no "Leave": a client who leaves by
+  # accident loses the chat and needs a new invite)
+  P=lib/widgets/chat_settings_popup_menu.dart
+  hide $P "value: ChatPopupMenuActions.encryption," 1 "PopupMenuItem<ChatPopupMenuActions>("
+  hide $P "value: ChatPopupMenuActions.leave," 1 "PopupMenuItem<ChatPopupMenuActions>("
+  # the "+" next to the message box: photo, video, file (and camera, location on a phone); no poll
+  B=lib/pages/chat/chat_input_row.dart
+  hide $B "value: AddPopupMenuActions.poll," -13 "PopupMenuDivider(),"
+  hide $B "value: AddPopupMenuActions.poll," 1 "PopupMenuItem("
+  # in a chat: no lines about who was invited or joined, or who changed the room's settings
+  sub lib/utils/matrix_sdk_extensions/filtered_timeline_extension.dart \
+    "s/^\( *\){PollEventContent.responseType}.contains(type) ||\$/\1const {'m.room.member', 'm.room.create', 'm.room.power_levels', 'm.room.join_rules', 'm.room.history_visibility', 'm.room.guest_access', 'm.room.name', 'm.room.topic', 'm.room.avatar', 'm.room.canonical_alias', 'm.room.server_acl'}.contains(type) || \/\/ webfish: essentials only\n&/" \
+    "'m.room.server_acl'}.contains(type) ||"
+  # settings: no Matrix address (@name:server) under your name
+  hide $S "onPressed: () => FluffyShare.share(mxid, context)," 1 "TextButton("
+  # first screen: no three-dot menu (restore a backup file, about); privacy stays below the card
+  hide lib/pages/intro/intro_page.dart "useRootNavigator: true," 1 "PopupMenuButton("
 fi
 
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
