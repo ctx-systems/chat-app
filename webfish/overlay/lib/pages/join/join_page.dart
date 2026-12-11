@@ -53,11 +53,18 @@ class _JoinPageState extends State<JoinPage> {
   bool _busy = false;
   bool _passwordSet = false;
 
-  /// The chat server of this app, e.g. `chat.example.org`.
-  String get _server {
+  /// The host of the invite links, when it is not the homeserver. Filled in by
+  /// webfish/apply.sh from WEBFISH_JOIN_HOST.
+  static const _joinHost = '';
+
+  /// The Matrix server of this app, e.g. `chat.example.org`.
+  String get _homeserver {
     final preset = AppSettings.presetHomeserver.value;
     return preset.isNotEmpty ? preset : AppSettings.defaultHomeserver.value;
   }
+
+  /// The host that hands out the invites: the join host, or else the homeserver.
+  String get _server => _joinHost.isNotEmpty ? _joinHost : _homeserver;
 
   Uri _api(String path) => Uri.https(_server, path);
 
@@ -177,7 +184,7 @@ class _JoinPageState extends State<JoinPage> {
         _passwordSet = true;
       }
       final client = await matrix.getLoginClient();
-      await client.checkHomeserver(Uri.https(_server, ''));
+      await client.checkHomeserver(Uri.https(_homeserver, ''));
       await client.login(
         LoginType.mLoginPassword,
         identifier: AuthenticationThirdPartyIdentifier(
