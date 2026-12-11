@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
+import 'package:fluffychat/widgets/fluffy_chat_app.dart';
 import 'package:fluffychat/widgets/layouts/login_scaffold.dart';
 import 'package:fluffychat/widgets/matrix.dart';
 import 'package:go_router/go_router.dart';
@@ -194,6 +195,10 @@ class _JoinPageState extends State<JoinPage> {
         initialDeviceDisplayName: PlatformInfos.appDisplayName,
       );
       if (mounted) context.go('/rooms');
+      // This page may be gone by now (the app's own login listener also goes to the chat list).
+      // A customer has one chat: open it, so nobody has to find it first.
+      final only = await _onlyChat(client);
+      if (only != null) FluffyChatApp.router.go('/rooms/$only');
     } on MatrixException catch (e) {
       setState(
         () => _error =
@@ -208,6 +213,19 @@ class _JoinPageState extends State<JoinPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The id of the person's chat when there is exactly one, after the first sync.
+  Future<String?> _onlyChat(Client client) async {
+    try {
+      if (client.prevBatch == null) {
+        await client.onSync.stream.first.timeout(const Duration(seconds: 15));
+      }
+    } catch (_) {
+      // no sync in time: the chat list is fine
+    }
+    final chats = client.rooms.where((room) => !room.isSpace).toList();
+    return chats.length == 1 ? chats.single.id : null;
   }
 
   @override
