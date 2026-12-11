@@ -290,6 +290,10 @@ sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room)
 for f in $(grep -rl --include='*.dart' 'getLocalizedDisplayname(' lib | grep -v 'lib/utils/webfish_title.dart'); do
   sed -i "s/getLocalizedDisplayname(/webfishTitle(/g; 1i import 'package:fluffychat/utils/webfish_title.dart';" "$f"
 done
+# ... except the box to rename a chat: it shows and writes the chat's real name, never a viewer's title
+D=lib/pages/chat_details/chat_details.dart
+sub $D "s|initialText: room.webfishTitle(MatrixLocals(l10n)),|initialText: room.getLocalizedDisplayname(MatrixLocals(l10n)),|" "initialText: room.getLocalizedDisplayname(MatrixLocals(l10n)),"
+if ! grep -q 'webfishTitle(' $D; then sed -i "1{/webfish_title.dart/d}" $D; fi
 grep -q 'webfishTitle(' lib/pages/chat_list/chat_list_item.dart || { echo "webfish/apply.sh: could not patch the chat titles" >&2; exit 1; }
 
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
