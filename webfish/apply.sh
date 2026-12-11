@@ -99,6 +99,13 @@ sed -i "/child: Text(L10n.of(context).signIn),/{n;r $HERE/patches/join-intro-but
 }" $I
 grep -qF "context.go('/join')" $I || { echo "webfish/apply.sh: could not add the code button to $I" >&2; exit 1; }
 JOIN_HOST="${WEBFISH_JOIN_HOST:-$WEBFISH_HOMESERVER}"
+if [ -n "$WEBFISH_JOIN_HOST" ] && [ "$WEBFISH_JOIN_HOST" != "$WEBFISH_HOMESERVER" ]; then
+  # the invite screen must know this host too: it accepts links to it and asks it about the code
+  case "$WEBFISH_JOIN_HOST" in
+    *[!A-Za-z0-9.-]*) echo "webfish/apply.sh: WEBFISH_JOIN_HOST must be a bare host name (got: $WEBFISH_JOIN_HOST)" >&2; exit 1 ;;
+  esac
+  sub lib/pages/join/join_page.dart "s|static const _joinHost = '';|static const _joinHost = '$WEBFISH_JOIN_HOST';|" "static const _joinHost = '$WEBFISH_JOIN_HOST';"
+fi
 if [ -n "$JOIN_HOST" ]; then
   M=android/app/src/main/AndroidManifest.xml
   sed "s|@JOIN_HOST@|$(esc "$JOIN_HOST")|g" "$HERE/patches/join-intent-filter.xml.txt" > /tmp/webfish-join-filter.xml
