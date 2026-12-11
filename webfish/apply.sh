@@ -101,6 +101,13 @@ grep -qF "context.go('/join')" $I || { echo "webfish/apply.sh: could not add the
 # the button's text comes from the invite page (Dutch, or English on an English device)
 sub $I "s|^import 'package:fluffychat/pages/intro/flows/restore_backup_flow.dart';|import 'package:fluffychat/pages/join/join_page.dart';\n&|" "pages/join/join_page.dart"
 JOIN_HOST="${WEBFISH_JOIN_HOST:-$WEBFISH_HOMESERVER}"
+if [ -n "$WEBFISH_JOIN_HOST" ] && [ "$WEBFISH_JOIN_HOST" != "$WEBFISH_HOMESERVER" ]; then
+  # the invite screen must know this host too: it accepts links to it and asks it about the code
+  case "$WEBFISH_JOIN_HOST" in
+    *[!A-Za-z0-9.-]*) echo "webfish/apply.sh: WEBFISH_JOIN_HOST must be a bare host name (got: $WEBFISH_JOIN_HOST)" >&2; exit 1 ;;
+  esac
+  sub lib/pages/join/join_page.dart "s|static const _joinHost = '';|static const _joinHost = '$WEBFISH_JOIN_HOST';|" "static const _joinHost = '$WEBFISH_JOIN_HOST';"
+fi
 if [ -n "$JOIN_HOST" ]; then
   M=android/app/src/main/AndroidManifest.xml
   sed "s|@JOIN_HOST@|$(esc "$JOIN_HOST")|g" "$HERE/patches/join-intent-filter.xml.txt" > /tmp/webfish-join-filter.xml
@@ -275,7 +282,7 @@ fi
 sub lib/utils/client_manager.dart "s|^\( *\)MatrixRtcCallMember.eventType,\$|&\n\1// The company's free text and contact details (webfish)\n\1'm.room.topic',\n\1'systems.ctx.company',|" "'systems.ctx.company',"
 # the company is the card, not also a row between the chats; with several companies only the
 # chosen one's chats (on the grid: the chats that belong to none)
-sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => CompanyCard.shows(room, client, controller.activeSpaceId)) // webfish|" "CompanyCard.shows(room, client, controller.activeSpaceId)"
+sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)) // webfish|" "CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)"
 
 # 13. A chat's title depends on who looks: someone of the client sees the company's name, the
 #     company's staff see the client's name, and a subject goes before both
