@@ -14,6 +14,7 @@ environment and is never printed:
   ./ios/scripts/asc.py builds --bundle-id org.example.chat
   ./ios/scripts/asc.py bundle-ids --bundle-id org.example.chat
   ./ios/scripts/asc.py register --bundle-id org.example.chat --name "My Chat"
+  ./ios/scripts/asc.py testers --bundle-id org.example.chat --group Team
   ./ios/scripts/asc.py revoke-dev-certs --serial 1A2B3C...
 
 Add --dry-run to see the requests without sending them (no key needed).
@@ -236,6 +237,44 @@ def cmd_register(client, args):
             print("  enabled: " + capability)
 
 
+def cmd_testers(client, args):
+    """Makes an internal TestFlight group for one app (it gets every build by itself) and
+    puts the account holder in it. What exists already is left alone. No names or
+    addresses are printed."""
+    apps = client.list("/v1/apps", {"filter[bundleId]": args.bundle_id, "fields[apps]": "bundleId"})
+    apps = [a for a in apps if a["attributes"]["bundleId"] == args.bundle_id]
+    if not apps and not client.dry_run:
+        raise SystemExit("asc.py: no app with bundle ID " + args.bundle_id)
+    app_id = apps[0]["id"] if apps else "APP_ID"
+    groups = client.list("/v1/betaGroups", {"filter[app]": app_id, "filter[name]": args.group})
+    groups = [g for g in groups if g["attributes"]["name"] == args.group]
+    if groups:
+        group_id = groups[0]["id"]
+        print("exists: group " + args.group)
+    else:
+        created = client.call("POST", "/v1/betaGroups", body={"data": {
+            "type": "betaGroups",
+            "attributes": {"name": args.group, "isInternalGroup": True, "hasAccessToAllBuilds": True},
+            "relationships": {"app": {"data": {"type": "apps", "id": app_id}}},
+        }})
+        group_id = created.get("data", {}).get("id", "GROUP_ID") if not client.dry_run else "GROUP_ID"
+        print("made: group " + args.group)
+    holders = client.list("/v1/users", {"filter[roles]": "ACCOUNT_HOLDER", "fields[users]": "username,firstName,lastName"})
+    members = client.list("/v1/betaGroups/%s/betaTesters" % group_id, {"fields[betaTesters]": "email"})
+    members = {(m["attributes"].get("email") or "").lower() for m in members}
+    for holder in holders:
+        a = holder["attributes"]
+        if a["username"].lower() in members:
+            print("exists: the account holder is in the group")
+            continue
+        client.call("POST", "/v1/betaTesters", body={"data": {
+            "type": "betaTesters",
+            "attributes": {"email": a["username"], "firstName": a["firstName"], "lastName": a["lastName"]},
+            "relationships": {"betaGroups": {"data": [{"type": "betaGroups", "id": group_id}]}},
+        }})
+        print("added: the account holder")
+
+
 def cmd_revoke_dev_certs(client, args):
     """Removes development certificates by serial number: the ones a build machine made for
     one build and can never use again. Any other kind of certificate is left alone."""
@@ -276,6 +315,11 @@ def main():
     register.add_argument("--bundle-id", required=True)
     register.add_argument("--name", required=True, help="a description, only shown to the developer")
     register.set_defaults(run=cmd_register)
+
+    testers = commands.add_parser("testers", help="make an internal TestFlight group with the account holder in it")
+    testers.add_argument("--bundle-id", required=True)
+    testers.add_argument("--group", default="Team")
+    testers.set_defaults(run=cmd_testers)
 
     revoke = commands.add_parser("revoke-dev-certs", help="remove development certificates by serial number")
     revoke.add_argument("--serial", action="append", default=[], required=True)
