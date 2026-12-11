@@ -1,0 +1,186 @@
+name: iOS TestFlight
+
+# Builds the iPhone app on every push to main and uploads it to TestFlight.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables), all optional:
+#   APP_NAME             name under the icon (default: CTX Chats)
+#   IOS_BUNDLE_ID        bundle ID of the app (default: systems.ctx.chat)
+#   APP_HOMESERVER       chat server compiled into the app (default: none, the app asks)
+#   APP_JOIN_HOST        host whose invite links open the app (default: the chat server)
+#   APP_WELCOME_TEXT     line on the first screen, and APP_WELCOME_TEXT_EN for English devices
+#
+# Repository secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (an App Store Connect API key)
+# and APPLE_TEAM_ID. IOS_BUNDLE_ID and APPLE_TEAM_ID may be a variable or a secret.
+# Without the key the job still builds the app, unsigned, and uploads nothing.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      APP_NAME: ${{ vars.APP_NAME || 'CTX Chats' }}
+      IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || secrets.IOS_BUNDLE_ID || 'systems.ctx.chat' }}
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
+      IOS_ASSOCIATED_DOMAIN: ${{ vars.APP_JOIN_HOST || vars.APP_HOMESERVER }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select --switch /Applications/Xcode_26.3.app
+          fi
+          xcodebuild -version
+
+      - name: Install Flutter (the version in .fvmrc)
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')"
+          git clone --quiet --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+
+      - name: Apply the overlay
+        env:
+          WEBFISH_APP_NAME: ${{ env.APP_NAME }}
+          WEBFISH_HOMESERVER: ${{ vars.APP_HOMESERVER }}
+          WEBFISH_JOIN_HOST: ${{ vars.APP_JOIN_HOST }}
+          WEBFISH_WELCOME_TEXT: ${{ vars.APP_WELCOME_TEXT }}
+          WEBFISH_WELCOME_TEXT_EN: ${{ vars.APP_WELCOME_TEXT_EN }}
+        run: |
+          if [ ! -f webfish/apply.sh ]; then
+            echo "::notice::No overlay in this tree (webfish/apply.sh): building the app as it is."
+            exit 0
+          fi
+          # the overlay script is written for the GNU tools
+          brew install --quiet gnu-sed grep coreutils
+          for tool in gnu-sed grep coreutils; do
+            PATH="$(brew --prefix "$tool")/libexec/gnubin:$PATH"
+          done
+          export PATH
+          sh webfish/apply.sh
+
+      - name: Set the app's name and identifiers
+        run: ./ios/scripts/configure-app.sh
+
+      - name: Build (unsigned)
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign --build-number "$BUILD_NUMBER"
+
+      - name: Is there a key to sign with?
+        id: signing
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No App Store Connect key or team ID in this repository: the app was built unsigned and nothing is uploaded."
+            echo "Built unsigned (build $BUILD_NUMBER). Nothing uploaded: no App Store Connect key or team ID." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Sign and upload to TestFlight
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/signing.XXXXXX")"
+          export ASC_KEY_PATH="$work/AuthKey_$ASC_KEY_ID.p8"
+
+          serials() {
+            security find-certificate -a -c "Apple Development" -p 2>/dev/null |
+              awk '/BEGIN CERTIFICATE/ {cert = ""} {cert = cert $0 "\n"} /END CERTIFICATE/ {print cert | "openssl x509 -noout -serial"; close("openssl x509 -noout -serial")}' |
+              sed 's/^serial=//' | sort -u
+          }
+          serials > "$work/certs-before"
+
+          cleanup() {
+            status=$?
+            set +e
+            # the development certificate made for this build is of no use after it
+            serials > "$work/certs-after"
+            new="$(comm -13 "$work/certs-before" "$work/certs-after")"
+            if [ -n "$new" ]; then
+              args=()
+              for serial in $new; do args+=(--serial "$serial"); done
+              ./ios/scripts/asc.py revoke-dev-certs "${args[@]}"
+            fi
+            rm -rf "$work"
+            exit "$status"
+          }
+          trap cleanup EXIT
+
+          printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          unset ASC_KEY_P8
+
+          auth=(
+            -allowProvisioningUpdates
+            -authenticationKeyPath "$ASC_KEY_PATH"
+            -authenticationKeyID "$ASC_KEY_ID"
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          )
+          pretty() { if command -v xcbeautify >/dev/null; then xcbeautify --quiet; else cat; fi; }
+
+          echo "::group::Archive"
+          xcodebuild archive \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$work/Runner.xcarchive" \
+            "${auth[@]}" | pretty
+          echo "::endgroup::"
+
+          cat > "$work/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>upload</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>$APPLE_TEAM_ID</string>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          echo "::group::Sign and upload"
+          xcodebuild -exportArchive \
+            -archivePath "$work/Runner.xcarchive" \
+            -exportOptionsPlist "$work/ExportOptions.plist" \
+            -exportPath "$work/export" \
+            "${auth[@]}"
+          echo "::endgroup::"
+
+          echo "Uploaded build $BUILD_NUMBER to TestFlight. It shows up there once Apple has processed it." >> "$GITHUB_STEP_SUMMARY"
