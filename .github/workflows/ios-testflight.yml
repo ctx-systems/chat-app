@@ -81,8 +81,18 @@ jobs:
 
       - name: Build (unsigned)
         run: |
+          set -o pipefail
           flutter pub get
-          flutter build ios --release --no-codesign --build-number "$BUILD_NUMBER"
+          # Xcode now and then crashes while it fetches the Swift packages: try that again,
+          # any other failure stops the job at once
+          for attempt in 1 2 3; do
+            if flutter build ios --release --no-codesign --build-number "$BUILD_NUMBER" 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+              exit 0
+            fi
+            grep -q "failed to resolve Swift Package Manager dependencies" "$RUNNER_TEMP/build.log" || exit 1
+            echo "::warning::Fetching the Swift packages failed (attempt $attempt of 3)."
+          done
+          exit 1
 
       - name: Is there a key to sign with?
         id: signing
