@@ -282,6 +282,6 @@ fi
 sub lib/utils/client_manager.dart "s|^\( *\)MatrixRtcCallMember.eventType,\$|&\n\1// The company's free text and contact details (webfish)\n\1'm.room.topic',\n\1'systems.ctx.company',|" "'systems.ctx.company',"
 # the company is the card, not also a row between the chats; with several companies only the
 # chosen one's chats (on the grid: the chats that belong to none)
-sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => CompanyCard.shows(room, client, controller.activeSpaceId)) // webfish|" "CompanyCard.shows(room, client, controller.activeSpaceId)"
+sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)) // webfish|" "CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)"
 
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"

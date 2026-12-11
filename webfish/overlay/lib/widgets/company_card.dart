@@ -1,7 +1,6 @@
 import 'package:fluffychat/pages/join/join_page.dart';
 import 'package:fluffychat/widgets/avatar.dart';
 import 'package:fluffychat/widgets/matrix.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -75,9 +74,16 @@ class CompanyCard extends StatelessWidget {
   static bool onGrid(Client client, String? chosen) =>
       companies(client).length > 1 && chosen == null;
 
-  /// Whether a room belongs in the chat list right now.
-  static bool shows(Room room, Client client, String? chosen) {
+  /// Whether a room belongs in the chat list right now. A search looks in
+  /// every chat, whatever is chosen: from the grid nothing is chosen yet.
+  static bool shows(
+    Room room,
+    Client client,
+    String? chosen, {
+    bool searching = false,
+  }) {
     if (room.isSpace) return false; // a company is never a row
+    if (searching) return true;
     if (companies(client).length < 2) return true;
     if (chosen == null) return false; // the grid: choose first
     final id = Company.of(room)?.id;
@@ -128,16 +134,6 @@ class CompanyCard extends StatelessWidget {
                 child: Icon(Icons.forum_outlined, size: 22),
               ),
             ),
-          _Tile(
-            // Until the server can add a company to an existing account, this is the
-            // same code screen as for a new person.
-            onTap: () => context.push('/join'),
-            label: webfishText('Bedrijf toevoegen', 'Add a company'),
-            child: const CircleAvatar(
-              radius: 22,
-              child: Icon(Icons.add_outlined, size: 22),
-            ),
-          ),
         ],
       ),
     );
