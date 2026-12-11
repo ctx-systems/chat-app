@@ -7,11 +7,12 @@ environment and is never printed:
 
   ASC_KEY_ID      the key's ID
   ASC_ISSUER_ID   the issuer ID
-  ASC_KEY_PATH    path of the key's .p8 file
+  ASC_KEY_PATH    path of the key's .p8 file, or
+  ASC_KEY_P8      the text of the .p8 file (line breaks may be missing)
 
-  ./ios/scripts/asc.py apps
+  ./ios/scripts/asc.py apps --bundle-id org.example.chat
   ./ios/scripts/asc.py builds --bundle-id org.example.chat
-  ./ios/scripts/asc.py bundle-ids
+  ./ios/scripts/asc.py bundle-ids --bundle-id org.example.chat
   ./ios/scripts/asc.py register --bundle-id org.example.chat --name "My Chat"
   ./ios/scripts/asc.py revoke-dev-certs --serial 1A2B3C...
 
@@ -23,6 +24,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -64,7 +66,15 @@ def der_to_raw(der):
     return b"".join(parts)
 
 
-def make_token(key_id, issuer_id, key_path, lifetime=600):
+def pem(text):
+    """The key as a PEM file wants it: 64 characters a line, whatever happened to the
+    line breaks on the way (a secret store may have dropped them)."""
+    body = "".join(text.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").split())
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return "\n".join(["-----BEGIN PRIVATE KEY-----"] + lines + ["-----END PRIVATE KEY-----", ""])
+
+
+def make_token(key_id, issuer_id, key_text, lifetime=600):
     """A signed token (JWT, ES256) for the API, valid for ten minutes."""
     now = int(time.time())
     header = {"alg": "ES256", "kid": key_id, "typ": "JWT"}
@@ -72,13 +82,19 @@ def make_token(key_id, issuer_id, key_path, lifetime=600):
     signing_input = b".".join(
         b64url(json.dumps(part, separators=(",", ":")).encode()) for part in (header, claims)
     )
-    signed = subprocess.run(
-        ["openssl", "dgst", "-sha256", "-sign", key_path],
-        input=signing_input, capture_output=True, check=False,
-    )
+    handle, key_path = tempfile.mkstemp(suffix=".p8")  # readable by this user only
+    try:
+        with os.fdopen(handle, "w") as key_file:
+            key_file.write(pem(key_text))
+        signed = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-sign", key_path],
+            input=signing_input, capture_output=True, check=False,
+        )
+    finally:
+        os.unlink(key_path)
     if signed.returncode != 0:
         # openssl's message can quote the file: say only that it failed
-        raise SystemExit("asc.py: could not sign with the key in ASC_KEY_PATH")
+        raise SystemExit("asc.py: could not sign with the key")
     return (signing_input + b"." + b64url(der_to_raw(signed.stdout))).decode()
 
 
@@ -89,12 +105,19 @@ class Client:
 
     def _auth(self):
         if self.token is None:
-            missing = [n for n in ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_PATH") if not os.environ.get(n)]
+            missing = [n for n in ("ASC_KEY_ID", "ASC_ISSUER_ID") if not os.environ.get(n)]
+            key_text = os.environ.get("ASC_KEY_P8")
+            if not key_text and os.environ.get("ASC_KEY_PATH"):
+                try:
+                    with open(os.environ["ASC_KEY_PATH"]) as key_file:
+                        key_text = key_file.read()
+                except OSError:
+                    raise SystemExit("asc.py: could not read the file in ASC_KEY_PATH")
+            if not key_text:
+                missing.append("ASC_KEY_PATH or ASC_KEY_P8")
             if missing:
                 raise SystemExit("asc.py: not set: " + ", ".join(missing))
-            self.token = make_token(
-                os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY_PATH"]
-            )
+            self.token = make_token(os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], key_text)
         return self.token
 
     def call(self, method, path, params=None, body=None):
@@ -145,7 +168,10 @@ def problems(text):
 
 
 def cmd_apps(client, args):
-    for app in client.list("/v1/apps", {"fields[apps]": "name,bundleId,sku"}):
+    params = {"fields[apps]": "name,bundleId,sku"}
+    if args.bundle_id:
+        params["filter[bundleId]"] = args.bundle_id
+    for app in client.list("/v1/apps", params):
         a = app["attributes"]
         print("%s\t%s\t%s\t%s" % (app["id"], a["bundleId"], a["sku"], a["name"]))
 
@@ -165,7 +191,10 @@ def cmd_builds(client, args):
 
 
 def cmd_bundle_ids(client, args):
-    for item in client.list("/v1/bundleIds", {"fields[bundleIds]": "identifier,name,platform"}):
+    params = {"fields[bundleIds]": "identifier,name,platform"}
+    if args.bundle_id:
+        params["filter[identifier]"] = args.bundle_id
+    for item in client.list("/v1/bundleIds", params):
         a = item["attributes"]
         print("%s\t%s\t%s\t%s" % (item["id"], a["identifier"], a["platform"], a["name"]))
 
@@ -182,7 +211,7 @@ def cmd_register(client, args):
         if identifier in existing:
             print("exists: " + identifier)
             resource_id = existing[identifier]
-            have = client.list("/v1/bundleIds/%s/bundleIdCapabilities" % resource_id)
+            have = client.call("GET", "/v1/bundleIds/%s/bundleIdCapabilities" % resource_id).get("data", [])
             have = {c["attributes"]["capabilityType"] for c in have}
         else:
             created = client.call("POST", "/v1/bundleIds", body={"data": {
@@ -230,14 +259,18 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="show the requests, send nothing")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    commands.add_parser("apps", help="list the apps").set_defaults(run=cmd_apps)
+    apps = commands.add_parser("apps", help="list the apps")
+    apps.add_argument("--bundle-id", help="only the apps whose bundle ID starts with this")
+    apps.set_defaults(run=cmd_apps)
 
     builds = commands.add_parser("builds", help="list the newest builds")
     builds.add_argument("--bundle-id", help="only this app's builds")
     builds.add_argument("--limit", type=int, default=20)
     builds.set_defaults(run=cmd_builds)
 
-    commands.add_parser("bundle-ids", help="list the registered bundle IDs").set_defaults(run=cmd_bundle_ids)
+    bundle_ids = commands.add_parser("bundle-ids", help="list the registered bundle IDs")
+    bundle_ids.add_argument("--bundle-id", help="only the bundle IDs that start with this")
+    bundle_ids.set_defaults(run=cmd_bundle_ids)
 
     register = commands.add_parser("register", help="register the app's bundle IDs")
     register.add_argument("--bundle-id", required=True)

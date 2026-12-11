@@ -134,7 +134,14 @@ jobs:
           }
           trap cleanup EXIT
 
-          printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          # the key as a PEM file wants it, 64 characters a line, also when the secret
+          # was saved without its line breaks
+          {
+            echo "-----BEGIN PRIVATE KEY-----"
+            printf '%s' "$ASC_KEY_P8" | sed -e 's/-----BEGIN PRIVATE KEY-----//' -e 's/-----END PRIVATE KEY-----//' | tr -d '[:space:]' | fold -w 64
+            echo
+            echo "-----END PRIVATE KEY-----"
+          } > "$ASC_KEY_PATH"
           unset ASC_KEY_P8
 
           auth=(
