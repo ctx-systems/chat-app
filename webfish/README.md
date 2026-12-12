@@ -19,6 +19,7 @@ FluffyChat updates to a plain merge of the new release tag.
 | `overlay/` | Icons, logos and our own source files (`lib/pages/join/`: the invite screen). It mirrors the repository tree and is copied over it. |
 | `patches/` | Pieces of code that `apply.sh` inserts into upstream files (routes, the link redirect, a button, the Android intent filter). |
 | `make-icons.py` | Regenerates `overlay/` from `logo-src.jpg` (needs Pillow). |
+| `make-ios-icon.py` | Draws the placeholder iPhone icon into `overlay/ios/` (needs Pillow). Replace it when there is a real logo. |
 | `config.template.json` | The web runtime config; `apply.sh` writes it to `web/config.json`. |
 | `decisions.md` | The decisions about this repository. |
 | `ios.md` | What an iPhone build needs. Nothing for iOS is built yet. |
