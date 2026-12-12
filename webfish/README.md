@@ -19,6 +19,8 @@ FluffyChat updates to a plain merge of the new release tag.
 | `apply.sh` | Applies the overlay onto a clean tree. It stops with an error when upstream changed a line it patches. |
 | `overlay/` | Icons, logos and our own source files (`lib/pages/join/`: the invite screen). It mirrors the repository tree and is copied over it. |
 | `patches/` | Pieces of code that `apply.sh` inserts into upstream files (routes, the link redirect, a button, the Android intent filter). |
+| `brand-strings.py` | Puts the app name in the visible strings of every language (also in the forms a language bends it in) and drops texts that still point at FluffyChat's website, so that language shows the English text. Called by `apply.sh`. |
+| `check-branding.sh` | Applies the overlay to a copy of the tree and fails when FluffyChat's name, donation/help/website links or pictures would show in the app. Needs no Flutter; runs on every pull request (`.github/workflows/webfish-branding.yml`). |
 | `make-icons.py` | Regenerates `overlay/` from `logo-src.jpg` (needs Pillow). |
 | `make-ios-icon.py` | Draws the placeholder iPhone icon into `overlay/ios/` (needs Pillow). Replace it when there is a real logo. |
 | `config.template.json` | The web runtime config; `apply.sh` writes it to `web/config.json`. |
@@ -38,7 +40,8 @@ FluffyChat updates to a plain merge of the new release tag.
 - **Add a company to the account you have:** someone who is signed in and gets a code or QR code from another company does not make a second account. "Bedrijf toevoegen" (a tile on the company grid, a button on the company bar) opens the invite screen signed in: it names the company and asks one confirmation, no password. An invite link opened while signed in goes to the same screen. Someone who has an account but is not signed in is told to sign in first. The chat server must offer `POST /api/chat/memberships/redeem`; the app sends the code and its own sign-in to the server compiled into the app, and to no other.
 - **Invite links open the app (Android App Links):** the QR code holds `https://<chat host>/join/<code>`. With `WEBFISH_HOMESERVER` (or `WEBFISH_JOIN_HOST`) set, the app registers for that host's `/join` links with `autoVerify`, and opens the invite screen with the code filled in. With `WEBFISH_JOIN_HOST` different from the homeserver, the invite screen accepts links to that host and asks it about the code; signing in still goes to the homeserver. A link to any other host is refused. See "Invite links" below.
 - **Android application ID:** `be.webfish.chat.dev`, a placeholder for test builds. The final ID is permanent once the app is on Google Play.
-- **Source-code link:** points at this fork, as the AGPL requires.
+- **Source-code link:** points at this fork, as the AGPL requires. The About dialog also names FluffyChat and its licence (the attribution the AGPL asks for); copyright headers and `LICENSE` are untouched.
+- **No FluffyChat promotion:** no "update installed, thanks to your support" dialog (banner picture, donation link, FluffyChat's changelog) and no Windows check of FluffyChat's releases (`overlay/lib/utils/show_update_snackbar.dart` replaces upstream's file with a no-op), no "Support" menu entry, no FluffyChat banner and mascot pictures, no invite text that sends people to fluffychat.im, and the help, tutorial, terms, changelog and issue links go to `WEBFISH_WEBSITE_URL` (default: the privacy URL's site). `check-branding.sh` keeps it that way after an upstream merge.
 
 ## Build
 
@@ -94,6 +97,7 @@ Without the app, or unverified, the link opens the chat server's invite page in 
 - The final Android application ID (the owner's choice; `be.webfish.chat.dev` is a placeholder).
 - Push notifications: the app still points at FluffyChat's push gateway, which does not work for another application ID. Needs our own gateway (Sygnal) and Firebase/APNs credentials.
 - URL schemes for deep links and single sign-on (`im.fluffychat`, `im.fluffychat.auth`) and the Kotlin namespace are upstream's.
-- FluffyChat-specific screens and links: the "support FluffyChat" entry, help, changelog and tutorial links, and the invite text that mentions fluffychat.im.
+- Upstream web addresses the app still calls without showing them: the push gateway (`push.fluffychat.im`, see Push notifications above), the crash-report endpoint and the server list. They are named in `check-branding.sh` so a new one is noticed.
+- A help page of our own: the help, tutorial and terms links go to the product's website until there is one.
 - The icons are cut out of a JPEG. Replace them with the designer's vector artwork.
 - A Webfish copyright line and a privacy policy of our own.
