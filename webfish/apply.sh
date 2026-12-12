@@ -190,16 +190,18 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   hide $S "title: Text(L10n.of(context).chatBackup)," 4 "SwitchListTile.adaptive("
   hide $S "title: Text(L10n.of(context).devices)," 2 "ListTile("
   hide $S "L10n.of(context).aboutHomeserver(" 3 "ListTile("
-  # chat list: the All / Unread / Groups / Messages filters only from four chats on, and the side
-  # rail (with its "+" for a new space) only for someone who is in a space
+  # chat list: the All / Unread / Groups / Messages filters only from four chats on, and no side
+  # rail (spaces and its "+" for a new one): a space is a company here, shown above the chats (step 12)
   sub lib/pages/chat_list/chat_list_body.dart \
     "s/if (client.rooms.isNotEmpty \&\& !controller.isSearchMode)/if (client.rooms.length > 3 \&\& !controller.isSearchMode)/" \
     "if (client.rooms.length > 3 && !controller.isSearchMode)"
   W=lib/pages/chat_list/chat_list_view.dart
-  sub $W "s|^import 'package:fluffychat/pages/chat_list/start_chat_fab.dart';|&\nimport 'package:fluffychat/widgets/matrix.dart';|" "package:fluffychat/widgets/matrix.dart"
-  sub $W "s/FluffyThemes.isColumnMode(context) ||\$/Matrix.of(context).client.rooms.any((r) => r.isSpace) \&\& FluffyThemes.isColumnMode(context) ||/" \
-    "rooms.any((r) => r.isSpace) && FluffyThemes.isColumnMode(context) ||"
-  [ "$(grep -c 'rooms.any((r) => r.isSpace)' $W)" = 2 ] || { echo "webfish/apply.sh: expected two places for the side rail in $W" >&2; exit 1; }
+  sub $W "s/FluffyThemes.isColumnMode(context) ||\$/false \&\& FluffyThemes.isColumnMode(context) || \/\/ webfish: no side rail/" \
+    "false && FluffyThemes.isColumnMode(context) || // webfish: no side rail"
+  sub $W "s/^\( *\)AppSettings.displayNavigationRail.value)\$/\1false) \/\/ webfish: no side rail/" "false) // webfish: no side rail"
+  [ "$(grep -c 'webfish: no side rail' $W)" = 4 ] || { echo "webfish/apply.sh: expected four places for the side rail in $W" >&2; exit 1; }
+  # and on a phone no menu icon that opens it: the search icon, as for someone in no space
+  sub lib/pages/chat_list/chat_list_header.dart "s/^\( *\): isColumnMode ||\$/\1: true || isColumnMode || \/\/ webfish: no side rail/" ": true || isColumnMode || // webfish: no side rail"
   # the menu behind your own picture: only Settings and your name (no new group, status, invite,
   # archive, "Support <app>" donation link to upstream, or a second account)
   U=lib/pages/chat_list/client_chooser_button.dart
@@ -239,6 +241,47 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   hide $H "L10n.of(context).customEmojisAndStickers," 3 "Divider("
   hide $H "L10n.of(context).customEmojisAndStickers," 2 "ListTile("
   hide $H "title: Text(L10n.of(context).customEmojisAndStickers)," 1 "ListTile("
+  # the "something went wrong" dialog: no "report" (it opens FluffyChat's issue tracker), and a text
+  # that does not ask for it
+  hide lib/utils/error_reporter.dart "final existingIssueUrl = stackTrace == null" 2 "AdaptiveDialogAction("
+  sub lib/l10n/intl_en.arb 's|^\( *"reportErrorDescription": \)".*",$|\1"Something went wrong. Please try again in a moment.",|' '"reportErrorDescription": "Something went wrong. Please try again in a moment.",'
+  sub lib/l10n/intl_nl.arb 's|^\( *"reportErrorDescription": \)".*",$|\1"Er ging iets mis. Probeer het zo nog eens.",|' '"reportErrorDescription": "Er ging iets mis. Probeer het zo nog eens.",'
+  # logging out: no warning about a chat backup and encrypted messages (there are none to lose)
+  sub lib/l10n/intl_en.arb 's|^\( *"noBackupWarning": \)".*",$|\1"You can sign in again with your email address and password.",|' '"noBackupWarning": "You can sign in again with your email address and password.",'
+  sub lib/l10n/intl_nl.arb 's|^\( *"noBackupWarning": \)".*",$|\1"Je kunt daarna weer inloggen met je e-mailadres en wachtwoord.",|' '"noBackupWarning": "Je kunt daarna weer inloggen met je e-mailadres en wachtwoord.",'
+  # settings > security: no "share crash reports with the developers" (they would go to FluffyChat's)
+  hide $Y "title: L10n.of(context).shareCrashReports," 1 "SettingsSwitchListTile.adaptive("
+  # first screen: the welcome line in English on an English device (WEBFISH_WELCOME_TEXT_EN)
+  if [ -n "$WEBFISH_WELCOME_TEXT_EN" ]; then
+    sub lib/pages/intro/intro_page.dart "s|^\( *\)welcomeText ?? L10n.of(context).appDescription,\$|\1webfishText(welcomeText ?? L10n.of(context).appDescription, '$(esc "$WEBFISH_WELCOME_TEXT_EN")'),|" "webfishText(welcomeText ?? L10n.of(context).appDescription,"
+  fi
 fi
+
+# 12. The company above the chats: its logo, name, free text and website
+#     (webfish/overlay/lib/widgets/company_card.dart, copied in by step 1). The chat server writes the
+#     company's details into each chat as a state event of its own, which the app must be told to keep.
+#     Someone in several companies first chooses one from a grid.
+B=lib/pages/chat_list/chat_list_body.dart
+sub $B "s|^import 'package:fluffychat/widgets/avatar.dart';|&\nimport 'package:fluffychat/widgets/company_card.dart';|" "widgets/company_card.dart"
+sub $B "s|^\( *\)ChatListHeader(controller: controller),\$|&\n\1if (!controller.isSearchMode)\n\1  SliverToBoxAdapter(\n\1    // not const: built again when the rooms arrive\n\1    child: CompanyCard(\n\1      chosen: controller.activeSpaceId,\n\1      onChoose: controller.setActiveSpace,\n\1      onBack: controller.clearActiveSpace,\n\1    ),\n\1  ),|" \
+  "chosen: controller.activeSpaceId,"
+# someone in several companies chooses one from a grid: that choice is the chat list's "active
+# space". Upstream's own page for a space (its rooms from the server, join buttons, space settings)
+# is not used; the chat list shows the chosen company's card and chats instead.
+sub $B "s|^\( *\)if (activeSpace != null) {\$|\1if (false \&\& activeSpace != null) { // webfish: a company is a page of our own|" "webfish: a company is a page of our own"
+# choosing a company works with its id, which is not a room this person is in
+sub lib/pages/chat_list/chat_list.dart "s|getRoomById(spaceId)!.postLoad();|getRoomById(spaceId)?.postLoad(); // webfish: a company id|" "getRoomById(spaceId)?.postLoad(); // webfish: a company id"
+# one picture per chat: not the space's picture behind the chat's own
+sub $B "s|^\( *\)space: space,\$|\1space: null, // webfish: one picture per chat|" "space: null, // webfish: one picture per chat"
+# on the grid an empty list of other chats is normal: no "no more chats found" picture; and the
+# filter chips count the chats on screen, not the companies
+sub $B "s|^\( *\)rooms.isEmpty \&\&\$|& !CompanyCard.onGrid(client, controller.activeSpaceId) \&\&|" "!CompanyCard.onGrid(client, controller.activeSpaceId) &&"
+if grep -q "if (client.rooms.length > 3 && !controller.isSearchMode)" $B; then
+  sub $B "s|if (client.rooms.length > 3 \&\& !controller.isSearchMode)|if (client.rooms.where((r) => CompanyCard.shows(r, client, controller.activeSpaceId)).length > 3 \&\& !controller.isSearchMode)|" "CompanyCard.shows(r, client, controller.activeSpaceId)).length > 3"
+fi
+sub lib/utils/client_manager.dart "s|^\( *\)MatrixRtcCallMember.eventType,\$|&\n\1// The company's free text and contact details (webfish)\n\1'm.room.topic',\n\1'systems.ctx.company',|" "'systems.ctx.company',"
+# the company is the card, not also a row between the chats; with several companies only the
+# chosen one's chats (on the grid: the chats that belong to none)
+sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)) // webfish|" "CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)"
 
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
