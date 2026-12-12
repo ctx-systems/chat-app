@@ -9,13 +9,26 @@ import '../pages/join/join_page.dart';
 /// A company someone was invited by, as their chats describe it.
 ///
 /// The chat server writes the state event [CompanyCard.profileEvent] into
-/// every chat of a company: `id`, `name`, `about`, `logo` (mxc) and `website`.
+/// every chat of a company: `id`, `name`, `about`, `logo` (mxc), `website`,
+/// the `client`'s name and sometimes a `subject`.
 /// Chats with the same `id` are one company. People of different chats share
 /// no room, so the company is never a room of its own for a client.
 class Company {
   final String id, name, about, website;
   final Uri? logo;
-  const Company(this.id, this.name, this.about, this.website, this.logo);
+
+  /// For a chat's title (lib/utils/webfish_title.dart): the client this chat
+  /// is with, and what the chat is about when the company gave it a subject.
+  final String client, subject;
+  const Company(
+    this.id,
+    this.name,
+    this.about,
+    this.website,
+    this.logo, {
+    this.client = '',
+    this.subject = '',
+  });
 
   static Company? of(Room room) {
     final content = room.getState(CompanyCard.profileEvent)?.content;
@@ -29,6 +42,8 @@ class Company {
       field('about'),
       field('website'),
       logo != null && logo.isScheme('mxc') ? logo : null,
+      client: field('client'),
+      subject: field('subject'),
     );
   }
 }

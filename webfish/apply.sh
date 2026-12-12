@@ -284,4 +284,16 @@ sub lib/utils/client_manager.dart "s|^\( *\)MatrixRtcCallMember.eventType,\$|&\n
 # chosen one's chats (on the grid: the chats that belong to none)
 sub $B "s|^\( *\)final rooms = controller.filteredRooms\$|&\n\1    .where((room) => CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)) // webfish|" "CompanyCard.shows(room, client, controller.activeSpaceId, searching: controller.isSearchMode)"
 
+# 13. A chat's title depends on who looks: someone of the client sees the company's name, the
+#     company's staff see the client's name, and a subject goes before both
+#     (webfish/overlay/lib/utils/webfish_title.dart). Everywhere the app shows a room's name.
+for f in $(grep -rl --include='*.dart' 'getLocalizedDisplayname(' lib | grep -v 'lib/utils/webfish_title.dart'); do
+  sed -i "s/getLocalizedDisplayname(/webfishTitle(/g; 1i import 'package:fluffychat/utils/webfish_title.dart';" "$f"
+done
+# ... except the box to rename a chat: it shows and writes the chat's real name, never a viewer's title
+D=lib/pages/chat_details/chat_details.dart
+sub $D "s|initialText: room.webfishTitle(MatrixLocals(l10n)),|initialText: room.getLocalizedDisplayname(MatrixLocals(l10n)),|" "initialText: room.getLocalizedDisplayname(MatrixLocals(l10n)),"
+if ! grep -q 'webfishTitle(' $D; then sed -i "1{/webfish_title.dart/d}" $D; fi
+grep -q 'webfishTitle(' lib/pages/chat_list/chat_list_item.dart || { echo "webfish/apply.sh: could not patch the chat titles" >&2; exit 1; }
+
 echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
