@@ -14,8 +14,8 @@
 #   BUILD_NUMBER            build number of the app and its extensions (optional)
 #   IOS_ASSOCIATED_DOMAIN   host whose links open the app (optional)
 #   IOS_APP_GROUP           "none" builds without the app group: only to test signing while
-#                           the group does not exist yet. Sharing into the app, notifications
-#                           and the app's storage need the group.
+#                           the group does not exist yet. Such a build does not start: it
+#                           stays on a white screen, because the app's storage is in the group.
 set -eu
 
 cd "$(dirname "$0")/../.."
