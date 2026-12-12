@@ -10,7 +10,8 @@ name: iOS TestFlight
 #   APP_WELCOME_TEXT     line on the first screen, and APP_WELCOME_TEXT_EN for English devices
 #
 # Repository secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (an App Store Connect API key)
-# and APPLE_TEAM_ID. IOS_BUNDLE_ID and APPLE_TEAM_ID may be a variable or a secret.
+# and APPLE_TEAM_ID. IOS_BUNDLE_ID, APPLE_TEAM_ID, APP_HOMESERVER and APP_JOIN_HOST may be
+# a variable or a secret (a secret stays out of the build's log).
 # Without the key the job still builds the app, unsigned, and uploads nothing.
 
 on:
@@ -35,7 +36,7 @@ jobs:
       APP_NAME: ${{ vars.APP_NAME || 'CTX Chats' }}
       IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || secrets.IOS_BUNDLE_ID || 'systems.ctx.chat' }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
-      IOS_ASSOCIATED_DOMAIN: ${{ vars.APP_JOIN_HOST || vars.APP_HOMESERVER }}
+      IOS_ASSOCIATED_DOMAIN: ${{ vars.APP_JOIN_HOST || secrets.APP_JOIN_HOST || vars.APP_HOMESERVER || secrets.APP_HOMESERVER }}
       BUILD_NUMBER: ${{ github.run_number }}
       IOS_APP_GROUP: none # only until the app group exists: proves signing and the upload
     steps:
@@ -60,8 +61,8 @@ jobs:
       - name: Apply the overlay
         env:
           WEBFISH_APP_NAME: ${{ env.APP_NAME }}
-          WEBFISH_HOMESERVER: ${{ vars.APP_HOMESERVER }}
-          WEBFISH_JOIN_HOST: ${{ vars.APP_JOIN_HOST }}
+          WEBFISH_HOMESERVER: ${{ vars.APP_HOMESERVER || secrets.APP_HOMESERVER }}
+          WEBFISH_JOIN_HOST: ${{ vars.APP_JOIN_HOST || secrets.APP_JOIN_HOST }}
           WEBFISH_WELCOME_TEXT: ${{ vars.APP_WELCOME_TEXT }}
           WEBFISH_WELCOME_TEXT_EN: ${{ vars.APP_WELCOME_TEXT_EN }}
         run: |
