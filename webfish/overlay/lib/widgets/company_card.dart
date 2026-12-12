@@ -1,5 +1,6 @@
 import 'package:fluffychat/widgets/avatar.dart';
 import 'package:fluffychat/widgets/matrix.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -73,6 +74,10 @@ class CompanyCard extends StatelessWidget {
   /// What is chosen for the chats that belong to no company.
   static const String others = '-';
 
+  /// Joining one more company with its code or QR code: the invite screen, signed in.
+  static String get addLabel =>
+      webfishText('Bedrijf toevoegen', 'Add a company');
+
   static Iterable<Room> _chats(Client client) => client.rooms.where(
     (room) => !room.isSpace && room.membership == Membership.join,
   );
@@ -106,16 +111,17 @@ class CompanyCard extends StatelessWidget {
     return chosen == others ? id == null : id == chosen;
   }
 
-  static int _unread(Client client, String? companyId) => _chats(client)
-      .where((room) => Company.of(room)?.id == companyId)
-      .fold(0, (sum, room) => sum + room.notificationCount);
+  static int _unread(Client client, String? companyId) =>
+      _chats(client)
+          .where((room) => Company.of(room)?.id == companyId)
+          .fold(0, (sum, room) => sum + room.notificationCount);
 
   @override
   Widget build(BuildContext context) {
     final client = Matrix.of(context).client;
     final all = CompanyCard.companies(client);
-    if (all.isEmpty) return const SizedBox.shrink();
-    if (all.length == 1) return _Bar(all.single);
+    if (all.isEmpty) return const _AddRow();
+    if (all.length == 1) return _Bar(all.single, canAdd: true);
 
     final chosen = this.chosen;
     if (chosen != null) {
@@ -150,6 +156,14 @@ class CompanyCard extends StatelessWidget {
                 child: Icon(Icons.forum_outlined, size: 22),
               ),
             ),
+          _Tile(
+            onTap: () => context.go('/join'),
+            label: CompanyCard.addLabel,
+            child: const CircleAvatar(
+              radius: 22,
+              child: Icon(Icons.add_outlined, size: 22),
+            ),
+          ),
         ],
       ),
     );
@@ -162,15 +176,17 @@ class CompanyCard extends StatelessWidget {
 class _Bar extends StatelessWidget {
   final Company? company;
   final VoidCallback? onBack;
-  const _Bar(this.company, {this.onBack});
+
+  /// With one company there is no grid: the button to add another is on its bar.
+  final bool canAdd;
+  const _Bar(this.company, {this.onBack, this.canAdd = false});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final company = this.company;
     final onBack = this.onBack;
-    final name =
-        company?.name ?? webfishText('Andere chats', 'Other chats');
+    final name = company?.name ?? webfishText('Andere chats', 'Other chats');
     final about = company?.about ?? '';
     final website = Uri.tryParse(company?.website ?? '');
     final hasWebsite =
@@ -223,14 +239,38 @@ class _Bar extends StatelessWidget {
                   onPressed: () => launchUrlString(website.toString()),
                   icon: const Icon(Icons.language_outlined),
                 )
-              else
+              else if (!canAdd)
                 const SizedBox(width: 8),
+              if (canAdd)
+                IconButton(
+                  tooltip: CompanyCard.addLabel,
+                  onPressed: () => context.go('/join'),
+                  icon: const Icon(Icons.add_business_outlined),
+                ),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// No company yet (or no longer): only the way to add one.
+class _AddRow extends StatelessWidget {
+  const _AddRow();
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: TextButton.icon(
+        onPressed: () => context.go('/join'),
+        icon: const Icon(Icons.add_business_outlined),
+        label: Text(CompanyCard.addLabel),
+      ),
+    ),
+  );
 }
 
 class _Tile extends StatelessWidget {
