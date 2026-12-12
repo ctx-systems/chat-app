@@ -1,0 +1,20 @@
+name: Webfish branding check
+
+# Fails when FluffyChat's name, donation/help/website links or pictures would show in the app.
+# Applies the overlay to a copy of the tree and reads the result (webfish/check-branding.sh);
+# needs no Flutter. Runs on every pull request, so a FluffyChat merge that brings new text is caught.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  branding:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./webfish/check-branding.sh

@@ -56,9 +56,9 @@ sed -e "s|@APP_NAME@|$NAME|; s|@HOMESERVER@|$WEBFISH_HOMESERVER|g; s|@WELCOME@|$
 sub android/app/src/main/AndroidManifest.xml "s|android:label=\"FluffyChat\"|android:label=\"$NAME\"|" "android:label=\"$WEBFISH_APP_NAME\""
 sub android/app/build.gradle.kts "s|applicationId = \"chat.fluffy.fluffychat\"|applicationId = \"$WEBFISH_ANDROID_APP_ID\"|" "applicationId = \"$WEBFISH_ANDROID_APP_ID\""
 
-# 5. Visible strings in every language (word-boundary, so ARB keys like newMessageInFluffyChat stay).
-sed -i "s|\bFluffyChat\b|$NAME|g" lib/l10n/*.arb
-! grep -q '": ".*\bFluffyChat\b' lib/l10n/intl_en.arb || { echo "webfish/apply.sh: FluffyChat still in intl_en.arb" >&2; exit 1; }
+# 5. Visible strings in every language (webfish/brand-strings.py: the name in its forms, no link to
+#    FluffyChat's website; ARB keys such as newMessageInFluffyChat stay).
+python3 "$HERE/brand-strings.py" "$WEBFISH_APP_NAME"
 
 # 6. No "Set up crypto identity" screen after login. The Webfish homeserver runs without end-to-end
 #    encryption, so the recovery-key step only confuses clients. After login the app goes to the chats.
@@ -203,9 +203,9 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   # and on a phone no menu icon that opens it: the search icon, as for someone in no space
   sub lib/pages/chat_list/chat_list_header.dart "s/^\( *\): isColumnMode ||\$/\1: true || isColumnMode || \/\/ webfish: no side rail/" ": true || isColumnMode || // webfish: no side rail"
   # the menu behind your own picture: only Settings and your name (no new group, status, invite,
-  # archive, "Support <app>" donation link to upstream, or a second account)
+  # archive, or a second account; the "Support" entry goes in every mode, step 15)
   U=lib/pages/chat_list/client_chooser_button.dart
-  for a in newGroup setStatus invite archive support addAccount; do
+  for a in newGroup setStatus invite archive addAccount; do
     hide $U "value: SettingsAction.$a," 1 "PopupMenuItem("
   done
   # a chat's menu: details and search (no encryption screen, no "Leave": a client who leaves by
@@ -306,6 +306,40 @@ D=lib/pages/chat_details/chat_details.dart
 sub $D "s|initialText: room.webfishTitle(MatrixLocals(l10n)),|initialText: room.getLocalizedDisplayname(MatrixLocals(l10n)),|" "initialText: room.getLocalizedDisplayname(MatrixLocals(l10n)),"
 if ! grep -q 'webfishTitle(' $D; then sed -i "1{/webfish_title.dart/d}" $D; fi
 grep -q 'webfishTitle(' lib/pages/chat_list/chat_list_item.dart || { echo "webfish/apply.sh: could not patch the chat titles" >&2; exit 1; }
+
+# 15. No FluffyChat promotion, in any mode: no "update installed, thanks to your support" dialog (with its
+#     banner picture, donation link and FluffyChat's changelog), no "Support FluffyChat" menu entry,
+#     and no link to FluffyChat's website, help, tutorials or issue tracker. The licence notice and the
+#     attribution to FluffyChat stay (the About dialog, below). webfish/check-branding.sh keeps it so.
+# the update dialog and the Windows update check: webfish/overlay/lib/utils/show_update_snackbar.dart
+# (copied over upstream's by step 1) does nothing; the pictures only it used go too
+rm -f assets/logo/img/banner.png assets/logo/img/mascot.png assets/logo/mini/banner.png assets/logo/mini/mascot.png
+# the donation entry in the menu behind your own picture
+hide lib/pages/chat_list/client_chooser_button.dart "value: SettingsAction.support," 1 "PopupMenuItem("
+sub lib/pages/chat_list/client_chooser_button.dart "s|'https://ko-fi.com/post/[^']*'|'$(esc "$WEBFISH_WEBSITE_URL")'|" "'$WEBFISH_WEBSITE_URL'"
+# links: the product's website instead of fluffychat.im, ko-fi.com and FluffyChat's issue tracker
+SITE="$(esc "$WEBFISH_WEBSITE_URL")"
+SRC_PATH="${WEBFISH_SOURCE_URL#https://github.com/}"
+C=lib/config/app_config.dart
+sed -i "s|'https://ko-fi.com/[^']*'|'$SITE'|; s|'https://fluffychat.im/changelog/'|'$SITE'|; s|'https://github.com/krille-chan/fluffychat/issues'|'$SITE'|; s|repos/krille-chan/fluffychat/releases|repos/$SRC_PATH/releases|" $C
+sub $C "/static final Uri newIssueUrl = Uri(/,/^  );/c\\  static final Uri newIssueUrl = Uri.parse('$SITE');" "newIssueUrl = Uri.parse('$WEBFISH_WEBSITE_URL');"
+! grep -qE "ko-fi|fluffychat.im|krille-chan/fluffychat/(issues|releases)" $C || { echo "webfish/apply.sh: an upstream link is left in $C" >&2; exit 1; }
+K=lib/config/setting_keys.dart
+sub $K "s|'https://fluffychat.im/assets/favicon.png'|'$(esc "$WEBFISH_LOGO_URL")'|" "'$WEBFISH_LOGO_URL'"
+sub $K "s|'https://fluffychat.im/privacy'|'$(esc "$WEBFISH_PRIVACY_URL")'|" "'$WEBFISH_PRIVACY_URL'"
+sub $K "s|'https://fluffychat.im/tos'|'$SITE'|; s|'chat.fluffy.website_url', 'https://fluffychat.im'|'chat.fluffy.website_url', '$SITE'|" "'chat.fluffy.website_url', '$WEBFISH_WEBSITE_URL'"
+# names the user can see: the Android "loading messages" notification, the file names of an exported
+# backup and of a saved recovery key, the issue search of the error dialog (no 'report' dialog is
+# shown with the essentials, but without them it must not search FluffyChat's tracker)
+sub lib/utils/start_push_foreground_service.dart "s|notificationTitle: 'FluffyChat',|notificationTitle: '$NAME',|" "notificationTitle: '$WEBFISH_APP_NAME',"
+sub lib/utils/ogg_opus_remuxer.dart "s|String vendor = 'FluffyChat'|String vendor = '$NAME'|" "String vendor = '$WEBFISH_APP_NAME'"
+sub lib/utils/error_reporter.dart "s|repo:krille-chan/fluffychat+|repo:$SRC_PATH+|" "repo:$SRC_PATH+"
+sub lib/widgets/matrix.dart "s|'fluffychat-export-|'export-|" "'export-\${DateFormat"
+sub lib/pages/bootstrap/view_model/bootstrap_view_model.dart "s|'FluffyChat-Recovery-Key-|'Recovery-Key-|" "'Recovery-Key-"
+# About: the attribution FluffyChat's licence asks for, next to our source-code link (step 2)
+sub lib/utils/platform_infos.dart \
+  "s|^\( *\)applicationName: AppSettings.applicationName.value,\$|\1applicationLegalese: 'Based on FluffyChat, © 2019-Present Christian Kußowski and contributors. Licensed under the GNU AGPL-3.0-or-later.', // webfish: attribution\n&|" \
+  "// webfish: attribution"
 
 # 14. The app's own version: webfish/VERSION, for every platform (the iPhone app, the Android app
 #     and the web version all read pubspec.yaml). The build number after the + stays as it is; a
