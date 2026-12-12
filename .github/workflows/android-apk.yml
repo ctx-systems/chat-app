@@ -137,7 +137,11 @@ jobs:
           # apksigner stops with an error when the APK is unsigned or its signature is wrong
           "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt" 2>/dev/null
           fingerprint="$(sed -n 's/^Signer .*certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | head -n 1)"
-          [ -n "$fingerprint" ] || { echo "::error::The APK is not signed"; exit 1; }
+          if [ -z "$fingerprint" ]; then
+            echo "::warning::Signed, but could not read the certificate's SHA-256 from apksigner's output:"
+            cat "$RUNNER_TEMP/certs.txt"
+            fingerprint="not read, see the log"
+          fi
           {
             echo "### $APP_NAME for Android, build $BUILD_NUMBER"
             echo
