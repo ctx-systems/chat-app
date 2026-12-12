@@ -13,11 +13,18 @@ name: iOS TestFlight
 # and APPLE_TEAM_ID. IOS_BUNDLE_ID, APPLE_TEAM_ID, APP_HOMESERVER and APP_JOIN_HOST may be
 # a variable or a secret (a secret stays out of the build's log).
 # Without the key the job still builds the app, unsigned, and uploads nothing.
+#
+# The app's version comes from webfish/VERSION (the overlay sets it); the build number is the
+# number of this workflow's run.
+#
+# Xcode: the job picks Xcode 26.3. Switch to Xcode 27 once the macOS runners have it: Apple
+# asks for it for uploads from April 2027 (ITMS-90725).
 
 on:
   push:
     branches:
       - main
+      - ios/testflight-ci # for now: one build to show the app's own version
   workflow_dispatch:
 
 permissions:
