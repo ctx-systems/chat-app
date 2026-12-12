@@ -255,6 +255,17 @@ if [ "$WEBFISH_ESSENTIALS_ONLY" = "1" ]; then
   if [ -n "$WEBFISH_WELCOME_TEXT_EN" ]; then
     sub lib/pages/intro/intro_page.dart "s|^\( *\)welcomeText ?? L10n.of(context).appDescription,\$|\1webfishText(welcomeText ?? L10n.of(context).appDescription, '$(esc "$WEBFISH_WELCOME_TEXT_EN")'),|" "webfishText(welcomeText ?? L10n.of(context).appDescription,"
   fi
+  # chat list: no "New chat" button. Chats are made by the company (the chat server); upstream's screen
+  # behind it shows the Matrix ID, an invite link and "Create group"
+  sub $W "s|^\( *\)!controller.isSearchMode \&\&\$|\1false \&\& // webfish: essentials only, no New chat\n&|" "false && // webfish: essentials only, no New chat"
+  # search: no "Public chats" and "Public spaces" (the server has none), and no button with the
+  # server's name to search another server; people and the person's own chats stay
+  B=lib/pages/chat_list/chat_list_body.dart
+  hide $B "title: L10n.of(context).publicRooms," 1 "SearchTitle("
+  hide $B "title: L10n.of(context).publicSpaces," 1 "SearchTitle("
+  sub $B "s|^\( *\)PublicRoomsHorizontalList(publicRooms: publicRooms),\$|\1if (false) /* webfish: essentials only */ PublicRoomsHorizontalList(publicRooms: publicRooms),|" "if (false) /* webfish: essentials only */ PublicRoomsHorizontalList(publicRooms: publicRooms),"
+  sub $B "s|^\( *\)PublicRoomsHorizontalList(publicRooms: publicSpaces),\$|\1if (false) /* webfish: essentials only */ PublicRoomsHorizontalList(publicRooms: publicSpaces),|" "if (false) /* webfish: essentials only */ PublicRoomsHorizontalList(publicRooms: publicSpaces),"
+  sub lib/pages/chat_list/chat_list_header.dart "s|^\( *\)suffixIcon: controller.isSearchMode \&\& globalSearch\$|\1suffixIcon: false \&\& controller.isSearchMode \&\& globalSearch // webfish: essentials only|" "suffixIcon: false && controller.isSearchMode && globalSearch // webfish: essentials only"
 fi
 
 # 12. The company above the chats: its logo, name, free text and website
