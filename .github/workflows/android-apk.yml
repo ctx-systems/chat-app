@@ -134,7 +134,9 @@ jobs:
           must "package: name='$ANDROID_APPLICATION_ID' versionCode='$BUILD_NUMBER'"
           must "application-label:'$APP_NAME'"
           version="$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt")"
-          fingerprint="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          # apksigner stops with an error when the APK is unsigned or its signature is wrong
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt" 2>/dev/null
+          fingerprint="$(sed -n 's/^Signer .*certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | head -n 1)"
           [ -n "$fingerprint" ] || { echo "::error::The APK is not signed"; exit 1; }
           {
             echo "### $APP_NAME for Android, build $BUILD_NUMBER"
