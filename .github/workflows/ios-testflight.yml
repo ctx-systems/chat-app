@@ -24,7 +24,6 @@ on:
   push:
     branches:
       - main
-      - ios/testflight-ci # for now: one build to show the app's own version
   workflow_dispatch:
 
 permissions:
