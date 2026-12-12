@@ -45,6 +45,11 @@ FluffyChat updates to a plain merge of the new release tag.
 flutter build apk --debug
 ```
 
+On GitHub, the workflow **Android APK** (`.github/workflows/android-apk.yml`) does this on every push to
+`main` and keeps the APK as an artifact of the run; its header lists the variables and secrets it reads.
+Without a keystore in the repository's secrets, each run signs with a test key of its own: fine to try the
+app on a phone, not for Google Play (that needs a real upload key) and not for invite links (see below).
+
 Use the Flutter version in `.fvmrc`. Run `apply.sh` on a clean checkout (CI or a container build), and
 never commit its result; `git checkout . && git clean -fd web android assets` undoes it locally.
 
