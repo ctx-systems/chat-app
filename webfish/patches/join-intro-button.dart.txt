@@ -1,0 +1,5 @@
+                                // Webfish: the way in for someone who was invited
+                                TextButton(
+                                  onPressed: () => context.go('/join'),
+                                  child: Text(webfishText('Ik heb een code', 'I have a code')),
+                                ),

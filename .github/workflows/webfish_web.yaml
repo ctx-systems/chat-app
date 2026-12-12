@@ -1,0 +1,39 @@
+name: Webfish Web Build
+
+# Builds the web version with the Webfish overlay applied, for serving under a path,
+# and keeps it as an artifact. No homeserver is compiled in: the server that hosts
+# the build names it in config.json.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "webfish/**"
+      - ".github/workflows/webfish_web.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  build_webfish_web:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup component add rust-src --toolchain nightly-x86_64-unknown-linux-gnu
+      - name: Apply the Webfish overlay
+        run: ./webfish/apply.sh
+      - run: flutter pub get
+      - name: Prepare web
+        run: ./scripts/prepare-web.sh
+      - run: flutter build web --release --no-web-resources-cdn --base-href /app/
+      - name: Upload Webfish Web Build
+        uses: actions/upload-artifact@v7
+        with:
+          name: Webfish Web Build
+          path: build/web
+          retention-days: 14
