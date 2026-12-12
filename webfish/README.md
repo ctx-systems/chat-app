@@ -6,6 +6,9 @@ FluffyChat's licence and copyright notices are unchanged; only the new files in 
 Everything Webfish-specific lives in this `webfish/` folder. No upstream file is edited in git:
 the branding is applied to the working tree at build time by `webfish/apply.sh`. That keeps
 FluffyChat updates to a plain merge of the new release tag.
+The one exception is a line in `analysis_options.yaml` that leaves `webfish/overlay/` out of the
+plain `flutter analyze`: those files only fit the tree once applied. The web build workflow
+analyzes and tests them after applying the overlay.
 
 > The Webfish name and the whale logo are trademarks of Webfish and are **not** covered by the
 > AGPL licence of the code. You may use the code under the AGPL; you may not ship it under our name or logo.
