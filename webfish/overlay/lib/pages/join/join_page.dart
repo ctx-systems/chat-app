@@ -294,7 +294,12 @@ class _JoinPageState extends State<JoinPage> {
       final room = body is Map && body['room'] is String
           ? body['room'] as String
           : null;
-      if (room != null && client.getRoomById(room) == null) {
+      // Wait until this app has JOINED the chat, not only heard of it: the server invites and
+      // joins in one go, and a chat opened while it is still an invitation never loads its messages.
+      bool joined() =>
+          room != null &&
+          client.getRoomById(room)?.membership == Membership.join;
+      if (room != null && !joined()) {
         try {
           await client
               .waitForRoomInSync(room, join: true)
@@ -304,11 +309,7 @@ class _JoinPageState extends State<JoinPage> {
         }
       }
       if (!mounted) return;
-      context.go(
-        room != null && client.getRoomById(room) != null
-            ? '/rooms/$room'
-            : '/rooms',
-      );
+      context.go(joined() ? '/rooms/$room' : '/rooms');
     } catch (e) {
       setState(() => _error = _unreachable());
     } finally {
