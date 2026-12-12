@@ -1,0 +1,138 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Webfish
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Applies the Webfish branding onto a clean FluffyChat tree. Run from the repository root,
+# before `flutter pub get` / `flutter build`:   ./webfish/apply.sh
+# It changes the working tree only; never commit its result. See webfish/README.md.
+set -eu
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "$HERE/.."
+. "$HERE/brand.env"
+
+# sub <file> <sed expression> <text that must be in the file afterwards>
+# Fails loudly when upstream changed the line we patch, so a FluffyChat update can't silently
+# drop a piece of the branding.
+sub() {
+  sed -i "$2" "$1"
+  grep -qF -- "$3" "$1" || { echo "webfish/apply.sh: could not patch $1 (expected: $3)" >&2; exit 1; }
+}
+# escape a value for use in a sed replacement with | as the delimiter
+esc() { printf '%s' "$1" | sed 's/[\\&|]/\\&/g'; }
+
+NAME="$(esc "$WEBFISH_APP_NAME")"
+WELCOME="$(esc "$WEBFISH_WELCOME_TEXT")"
+
+# 1. Icons and logos: webfish/overlay/ mirrors the repository tree.
+cp -r "$HERE/overlay/." .
+# upstream's vector launcher icons would win over our PNGs on some densities
+rm -f android/app/src/main/res/drawable/ic_launcher_foreground.xml \
+      android/app/src/main/res/drawable/ic_launcher_monochrome.xml
+
+# 2. Compiled-in defaults (mobile has no config.json; web can still override them there).
+K=lib/config/setting_keys.dart
+sub $K "s|'chat.fluffy.application_name', 'FluffyChat'|'chat.fluffy.application_name', '$NAME'|" "'chat.fluffy.application_name', '$WEBFISH_APP_NAME'"
+sub $K "s|'chat.fluffy.color_scheme_seed', 0xFF5625BA|'chat.fluffy.color_scheme_seed', 0xFF$WEBFISH_COLOR_SEED|" "0xFF$WEBFISH_COLOR_SEED"
+sub $K "s|'chat.fluffy.welcome_text', ''|'chat.fluffy.welcome_text', '$WELCOME'|" "'chat.fluffy.welcome_text', '$WEBFISH_WELCOME_TEXT'"
+if [ -n "$WEBFISH_HOMESERVER" ]; then
+  sub $K "s|'chat.fluffy.default_homeserver', 'matrix.org'|'chat.fluffy.default_homeserver', '$WEBFISH_HOMESERVER'|" "'chat.fluffy.default_homeserver', '$WEBFISH_HOMESERVER'"
+  sub $K "s|'chat.fluffy.preset_homeserver', ''|'chat.fluffy.preset_homeserver', '$WEBFISH_HOMESERVER'|" "'chat.fluffy.preset_homeserver', '$WEBFISH_HOMESERVER'"
+fi
+
+C=lib/config/app_config.dart
+sub $C "s|primaryColor = Color(0xFF261386)|primaryColor = Color(0xFF$WEBFISH_COLOR_PRIMARY)|" "Color(0xFF$WEBFISH_COLOR_PRIMARY)"
+sub $C "/sourceCodeUrl =/{n;s|'https://github.com/krille-chan/fluffychat'|'$(esc "$WEBFISH_SOURCE_URL")'|}" "'$WEBFISH_SOURCE_URL';"
+
+# 3. Web shell and the web runtime config.
+sub web/index.html "s|<title>FluffyChat</title>|<title>$NAME</title>|; s|content=\"FluffyChat\"|content=\"$NAME\"|; s|The cutest messenger in the Matrix network.|$NAME chat|" "<title>$WEBFISH_APP_NAME</title>"
+sub web/manifest.json "s|\"name\": \"FluffyChat\"|\"name\": \"$NAME\"|; s|\"short_name\": \"FluffyChat\"|\"short_name\": \"$NAME\"|; s|#41a2bc|#$WEBFISH_COLOR_SEED|; s|The cutest messenger in the Matrix network|$NAME chat|" "\"short_name\": \"$WEBFISH_APP_NAME\""
+SEED_INT=$(printf '%d' "0xFF$WEBFISH_COLOR_SEED")
+sed -e "s|@APP_NAME@|$NAME|; s|@HOMESERVER@|$WEBFISH_HOMESERVER|g; s|@WELCOME@|$WELCOME|; s|@PRIVACY_URL@|$(esc "$WEBFISH_PRIVACY_URL")|; s|@SEED_INT@|$SEED_INT|" \
+  "$HERE/config.template.json" > web/config.json
+[ -n "$WEBFISH_HOMESERVER" ] || sed -i 's|"defaultHomeserver": ""|"defaultHomeserver": "matrix.org"|' web/config.json
+
+# 4. Android: launcher name and application ID (the Kotlin namespace stays upstream's).
+sub android/app/src/main/AndroidManifest.xml "s|android:label=\"FluffyChat\"|android:label=\"$NAME\"|" "android:label=\"$WEBFISH_APP_NAME\""
+sub android/app/build.gradle.kts "s|applicationId = \"chat.fluffy.fluffychat\"|applicationId = \"$WEBFISH_ANDROID_APP_ID\"|" "applicationId = \"$WEBFISH_ANDROID_APP_ID\""
+
+# 5. Visible strings in every language (word-boundary, so ARB keys like newMessageInFluffyChat stay).
+sed -i "s|\bFluffyChat\b|$NAME|g" lib/l10n/*.arb
+! grep -q '": ".*\bFluffyChat\b' lib/l10n/intl_en.arb || { echo "webfish/apply.sh: FluffyChat still in intl_en.arb" >&2; exit 1; }
+
+# 6. No "Set up crypto identity" screen after login. The Webfish homeserver runs without end-to-end
+#    encryption, so the recovery-key step only confuses clients. After login the app goes to the chats.
+#    The screen itself stays reachable from the settings. Set WEBFISH_KEY_SETUP_AFTER_LOGIN=1 to keep it.
+if [ "$WEBFISH_KEY_SETUP_AFTER_LOGIN" != "1" ]; then
+  for f in lib/pages/login/login.dart lib/widgets/matrix.dart \
+           lib/utils/sign_in_flows/check_homeserver.dart lib/pages/intro/intro_page_presenter.dart; do
+    grep -q "go('/backup')" "$f" || { echo "webfish/apply.sh: no go('/backup') in $f any more; check the login flow" >&2; exit 1; }
+    sed -i "s|go('/backup')|go('/rooms')|" "$f"
+  done
+fi
+
+# 7. Upstream bug (v2.11.6) with a preset homeserver: "Add account" ends on "no routes for location
+#    /rooms/settings/login". The login route is built by dropping the last path segment unless it is
+#    "home"; that is only right on the server picker (sign_in / sign_up). Drop it only there.
+sub lib/utils/sign_in_flows/check_homeserver.dart \
+  "s/if (pathSegments.last != 'home') pathSegments.removeLast();/if (pathSegments.last == 'sign_in' \\|\\| pathSegments.last == 'sign_up') {pathSegments.removeLast();}/" \
+  "pathSegments.last == 'sign_up') {pathSegments.removeLast();}"
+
+# 8. Invites by code and QR code: the page webfish/overlay/lib/pages/join/join_page.dart (copied in
+#    step 1) gets its routes, a button on the first screen, and, when the app has its own server,
+#    an Android App Link so https://<chat host>/join/<code> opens the app. The pieces are in
+#    webfish/patches/; each anchor line must still exist upstream.
+# ins <file> <sed address of the anchor line> <patch file> <text that must be in the file afterwards>
+ins() {
+  sed -i "$2 r $HERE/patches/$3" "$1"
+  grep -qF -- "$4" "$1" || { echo "webfish/apply.sh: could not patch $1 with $3 (anchor gone?)" >&2; exit 1; }
+}
+R=lib/config/routes.dart
+sub $R "s|^import 'package:fluffychat/pages/login/login.dart';|import 'package:fluffychat/pages/join/join_page.dart';\n&|" "pages/join/join_page.dart"
+ins $R "/static final List<RouteBase> routes = \[/" join-routes.dart.txt "path: '/join/:code'"
+# in front of the router's other redirects
+A=lib/widgets/fluffy_chat_app.dart
+ins $A "/^    redirect: (context, state) {\$/" join-redirect.dart.txt "pathSegments.first == 'join'"
+# under the "Sign in" button: the anchor is its child line, the patch goes after the closing line
+I=lib/pages/intro/intro_page.dart
+sed -i "/child: Text(L10n.of(context).signIn),/{n;r $HERE/patches/join-intro-button.dart.txt
+}" $I
+grep -qF "context.go('/join')" $I || { echo "webfish/apply.sh: could not add the code button to $I" >&2; exit 1; }
+JOIN_HOST="${WEBFISH_JOIN_HOST:-$WEBFISH_HOMESERVER}"
+if [ -n "$WEBFISH_JOIN_HOST" ] && [ "$WEBFISH_JOIN_HOST" != "$WEBFISH_HOMESERVER" ]; then
+  # the invite screen must know this host too: it accepts links to it and asks it about the code
+  case "$WEBFISH_JOIN_HOST" in
+    *[!A-Za-z0-9.-]*) echo "webfish/apply.sh: WEBFISH_JOIN_HOST must be a bare host name (got: $WEBFISH_JOIN_HOST)" >&2; exit 1 ;;
+  esac
+  sub lib/pages/join/join_page.dart "s|static const _joinHost = '';|static const _joinHost = '$WEBFISH_JOIN_HOST';|" "static const _joinHost = '$WEBFISH_JOIN_HOST';"
+fi
+if [ -n "$JOIN_HOST" ]; then
+  M=android/app/src/main/AndroidManifest.xml
+  sed "s|@JOIN_HOST@|$(esc "$JOIN_HOST")|g" "$HERE/patches/join-intent-filter.xml.txt" > /tmp/webfish-join-filter.xml
+  # the anchor line is inside the main activity; the filter goes in front of it
+  LINE=$(grep -n -m1 -F '<!-- App can open on notification action -->' $M | cut -d: -f1)
+  [ -n "$LINE" ] || { echo "webfish/apply.sh: no anchor for the invite link filter in $M" >&2; exit 1; }
+  sed -i "$((LINE - 1)) r /tmp/webfish-join-filter.xml" $M
+  grep -qF "android:host=\"$JOIN_HOST\" android:pathPrefix=\"/join\"" $M || { echo "webfish/apply.sh: could not add the invite link filter to $M" >&2; exit 1; }
+fi
+# The link that opened the app (Android hands it over as a VIEW intent) is not something to share:
+# without this, the chat list offers the invite link in its "Share" screen right after the login.
+C=lib/pages/chat_list/chat_list.dart
+sub $C "s#^\\( *\\)Uri.tryParse(file.path)?.scheme == 'matrix',\$#\\1Uri.tryParse(file.path)?.scheme == 'matrix' ||\\n\\1(file.type == SharedMediaType.url \\&\\& Uri.tryParse(file.path)?.pathSegments.firstOrNull == 'join'),#" "pathSegments.firstOrNull == 'join'"
+
+# 9. The web version: keep the page an address asks for, such as an invite link (/#/join/<code>).
+#    Upstream's start-up "sanitizes" the part after # for its OIDC sign-in, but its test is always true
+#    (that part starts with "#", never with "/"), so every address was sent to the start page.
+sub lib/main.dart "s|if (hash.isNotEmpty \&\& !hash.startsWith('/')) {|if (hash.isNotEmpty \&\& !hash.startsWith('#/')) {|" "!hash.startsWith('#/')"
+
+# 10. "Password forgotten" opens the chat server's own page (WEBFISH_FORGOT_PASSWORD_PATH on the
+#     homeserver's host) instead of the Matrix e-mail flow, which this server does not offer.
+if [ -n "$WEBFISH_FORGOT_PASSWORD_PATH" ]; then
+  L=lib/pages/login/login.dart
+  sed "s|@FORGOT_PATH@|$(esc "$WEBFISH_FORGOT_PASSWORD_PATH")|g" "$HERE/patches/forgot-password.dart.txt" > /tmp/webfish-forgot.dart
+  sub $L "s|^import 'package:matrix/matrix.dart';|&\nimport 'package:url_launcher/url_launcher.dart';|" "package:url_launcher/url_launcher.dart"
+  sed -i "/^  Future<void> passwordForgotten() async {\$/ r /tmp/webfish-forgot.dart" $L
+  grep -qF "webfishServer.replace(path: '$WEBFISH_FORGOT_PASSWORD_PATH')" $L || { echo "webfish/apply.sh: could not patch $L" >&2; exit 1; }
+fi
+
+echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
