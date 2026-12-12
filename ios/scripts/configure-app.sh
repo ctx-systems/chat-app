@@ -13,6 +13,9 @@
 #   APPLE_TEAM_ID           Apple developer team (optional; needed for a signed build)
 #   BUILD_NUMBER            build number of the app and its extensions (optional)
 #   IOS_ASSOCIATED_DOMAIN   host whose links open the app (optional)
+#   IOS_APP_GROUP           "none" builds without the app group: only to test signing while
+#                           the group does not exist yet. Sharing into the app, notifications
+#                           and the app's storage need the group.
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -22,6 +25,7 @@ cd "$(dirname "$0")/../.."
 APPLE_TEAM_ID="${APPLE_TEAM_ID:-}"
 BUILD_NUMBER="${BUILD_NUMBER:-}"
 IOS_ASSOCIATED_DOMAIN="${IOS_ASSOCIATED_DOMAIN:-}"
+IOS_APP_GROUP="${IOS_APP_GROUP:-}"
 
 fail() { echo "configure-app.sh: $1" >&2; exit 1; }
 matches() { printf '%s' "$1" | grep -Eq "$2"; }
@@ -74,6 +78,16 @@ for f in ios/Runner/Runner.entitlements \
 done
 if grep -rlF "group.$UPSTREAM_ID" ios lib >/dev/null 2>&1 && [ "$IOS_BUNDLE_ID" != "$UPSTREAM_ID" ]; then
   fail "the upstream app group is still named in: $(grep -rlF "group.$UPSTREAM_ID" ios lib | tr '\n' ' ')"
+fi
+
+if [ "$IOS_APP_GROUP" = "none" ]; then
+  for f in ios/Runner/Runner.entitlements \
+           "$SHARE/FluffyChat Share.entitlements" \
+           "$NOTIFY/Notification Service Extension.entitlements"; do
+    perl -0pi -e 's/\s*<key>com\.apple\.security\.application-groups<\/key>\s*<array>.*?<\/array>//s' "$f"
+    gone "$f" "application-groups"
+  done
+  echo "configure-app.sh: WITHOUT the app group (a signing test, not a build to use)"
 fi
 
 # 3. The link the share extension uses to hand a file to the app carries the bundle ID.
