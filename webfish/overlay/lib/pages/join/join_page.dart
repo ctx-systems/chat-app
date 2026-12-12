@@ -5,9 +5,12 @@ import 'dart:convert';
 
 import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
+import 'package:fluffychat/utils/webfish_invite.dart';
 import 'package:fluffychat/widgets/fluffy_chat_app.dart';
 import 'package:fluffychat/widgets/layouts/login_scaffold.dart';
 import 'package:fluffychat/widgets/matrix.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +22,13 @@ String webfishText(String nl, String en) =>
     ? en
     : nl;
 
+/// Why the server refused a sign-in, in the person's language instead of the server's English.
+String webfishLoginError(MatrixException e) => webfishLoginErrorText(
+  e.errcode,
+  english:
+      WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'en',
+);
+
 /// An invite by code or QR code.
 ///
 /// The QR code holds `https://<chat host>/join/<code>`. With Android App Links the phone opens
@@ -28,6 +38,10 @@ String webfishText(String nl, String en) =>
 ///
 /// Someone who is signed in already does not choose a password: the code adds the company to
 /// the account they have ("Bedrijf toevoegen"). Their password and sign-ins stay as they are.
+///
+/// A link's code does not stay in the address: the page takes it, and goes on at `/join`. And
+/// someone who has to sign in first comes back here after it, with the code still filled in
+/// (see [PendingInvite]).
 ///
 /// The server is the one compiled into the app. The host in the link is only checked against
 /// it: a link to another server is refused, never followed.
@@ -75,6 +89,10 @@ class _JoinPageState extends State<JoinPage> {
   bool _busy = false;
   bool _passwordSet = false;
 
+  /// This page handed its code on (to the page without the code in its address, or to the
+  /// sign-in): leaving it then does not forget the code.
+  bool _handedOn = false;
+
   /// The host of the invite links, when it is not the homeserver. Filled in by
   /// webfish/apply.sh from WEBFISH_JOIN_HOST.
   static const _joinHost = '';
@@ -102,8 +120,28 @@ class _JoinPageState extends State<JoinPage> {
   @override
   void initState() {
     super.initState();
-    final code = _clean(widget.code ?? '');
-    final host = widget.linkHost;
+    final fromLink = _clean(widget.code ?? '');
+    if (fromLink.isNotEmpty) {
+      // An invite link. The code leaves the address, and the browser's history, straight away:
+      // this page keeps it in memory and goes on at /join, which picks it up below.
+      PendingInvite.keep(fromLink, host: widget.linkHost);
+      _handedOn = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (kIsWeb) {
+          // the entry with the code is replaced, not left behind for the back button
+          SystemNavigator.routeInformationUpdated(
+            uri: Uri(path: '/join'),
+            replace: true,
+          );
+        }
+        Router.neglect(context, () => context.go('/join'));
+      });
+      return;
+    }
+    final kept = PendingInvite.peek();
+    final code = kept?.code ?? '';
+    final host = kept?.host;
     if (host != null && host.isNotEmpty && host != _server) {
       _error = webfishText(
         'Deze uitnodiging is voor een andere server ($host).',
@@ -117,6 +155,7 @@ class _JoinPageState extends State<JoinPage> {
 
   @override
   void dispose() {
+    if (!_handedOn) PendingInvite.clear();
     _code.dispose();
     _password.dispose();
     _again.dispose();
@@ -153,8 +192,17 @@ class _JoinPageState extends State<JoinPage> {
     });
     try {
       // in a header, so the code is in no access log
+      // Signed in: the server also hears who asks, so that it can say at once when this code
+      // is not for this account, before it shows whose invite it is.
+      final token = Matrix.of(context).client.accessToken;
       final response = await http
-          .get(_api('/api/chat/invite'), headers: {'X-Invite-Token': code})
+          .get(
+            _api('/api/chat/invite'),
+            headers: {
+              'X-Invite-Token': code,
+              if (token != null) 'Authorization': 'Bearer $token',
+            },
+          )
           .timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) {
         setState(() => _error = _errorOf(response));
@@ -226,6 +274,7 @@ class _JoinPageState extends State<JoinPage> {
         }
         // the code is used up now: a retry of the login below must not send it again
         _passwordSet = true;
+        PendingInvite.clear();
       }
       final client = await matrix.getLoginClient();
       await client.checkHomeserver(Uri.https(_homeserver, ''));
@@ -246,8 +295,8 @@ class _JoinPageState extends State<JoinPage> {
     } on MatrixException catch (e) {
       setState(
         () => _error = webfishText(
-          'Je wachtwoord is opgeslagen, maar inloggen lukte niet: ${e.errorMessage}',
-          'Your password is saved, but signing in failed: ${e.errorMessage}',
+          'Je wachtwoord is opgeslagen, maar inloggen lukte niet. ${webfishLoginError(e)}',
+          'Your password is saved, but signing in failed. ${webfishLoginError(e)}',
         ),
       );
     } catch (e) {
@@ -317,6 +366,13 @@ class _JoinPageState extends State<JoinPage> {
     }
   }
 
+  /// "Go to sign in": the code is kept, and the sign-in returns here with it.
+  void _goSignIn() {
+    PendingInvite.keep(_clean(_code.text));
+    _handedOn = true;
+    context.go('/');
+  }
+
   /// The id of the person's chat when there is exactly one, after the first sync.
   Future<String?> _onlyChat(Client client) async {
     try {
@@ -380,7 +436,7 @@ class _JoinPageState extends State<JoinPage> {
             TextField(
               controller: _code,
               readOnly: _busy,
-              autofocus: (widget.code ?? '').isEmpty,
+              autofocus: _code.text.isEmpty,
               autocorrect: false,
               textCapitalization: TextCapitalization.characters,
               textInputAction: TextInputAction.go,
@@ -416,8 +472,8 @@ class _JoinPageState extends State<JoinPage> {
             const SizedBox(height: 12),
             Text(
               webfishText(
-                'Log eerst in en kies daarna "Bedrijf toevoegen" om deze code te gebruiken. Je hoeft geen nieuw wachtwoord te kiezen.',
-                'Sign in first, then choose "Add a company" to use this code. You do not need a new password.',
+                'Log eerst in. Daarna kom je hier terug om ${invite.org} aan je account toe te voegen. Je hoeft geen nieuw wachtwoord te kiezen.',
+                'Sign in first. After that you come back here to add ${invite.org} to your account. You do not need a new password.',
               ),
             ),
           ] else ...[
@@ -475,7 +531,7 @@ class _JoinPageState extends State<JoinPage> {
                 : signedIn
                 ? _addToAccount
                 : signInFirst
-                ? () => context.go('/')
+                ? _goSignIn
                 : _choosePassword,
             child: _busy
                 ? const LinearProgressIndicator()

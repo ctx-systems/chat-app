@@ -28,6 +28,8 @@ jobs:
       - name: Apply the Webfish overlay
         run: ./webfish/apply.sh
       - run: flutter pub get
+      - name: Test the overlay's own code
+        run: flutter test test/webfish_invite_test.dart
       - name: Prepare web
         run: ./scripts/prepare-web.sh
       - run: flutter build web --release --no-web-resources-cdn --base-href /app/
