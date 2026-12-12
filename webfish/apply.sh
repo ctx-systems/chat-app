@@ -307,4 +307,16 @@ sub $D "s|initialText: room.webfishTitle(MatrixLocals(l10n)),|initialText: room.
 if ! grep -q 'webfishTitle(' $D; then sed -i "1{/webfish_title.dart/d}" $D; fi
 grep -q 'webfishTitle(' lib/pages/chat_list/chat_list_item.dart || { echo "webfish/apply.sh: could not patch the chat titles" >&2; exit 1; }
 
-echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
+# 14. The app's own version: webfish/VERSION, for every platform (the iPhone app, the Android app
+#     and the web version all read pubspec.yaml). The build number after the + stays as it is; a
+#     build sets its own with --build-number.
+VERSION="$(tr -d '[:space:]' < "$HERE/VERSION")"
+case "$VERSION" in
+  *[!0-9.]*|.*|*.|*..*|*.*.*.*) VERSION_OK=0 ;;
+  *.*.*) VERSION_OK=1 ;;
+  *) VERSION_OK=0 ;;
+esac
+[ "$VERSION_OK" = 1 ] || { echo "webfish/apply.sh: webfish/VERSION must look like 1.2.3 (got: $VERSION)" >&2; exit 1; }
+sub pubspec.yaml "s|^version: [^+]*+|version: $VERSION+|" "version: $VERSION+"
+
+echo "webfish/apply.sh: applied ($WEBFISH_APP_NAME $VERSION, homeserver: ${WEBFISH_HOMESERVER:-none}, app id: $WEBFISH_ANDROID_APP_ID)"
