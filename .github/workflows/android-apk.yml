@@ -1,0 +1,164 @@
+name: Android APK
+
+# Builds the Android app with the overlay applied, on every push to main, and keeps the APK
+# as an artifact of the run. Nothing is uploaded to a store.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables), all optional:
+#   APP_NAME                 name under the icon (default: CTX Chats)
+#   ANDROID_APPLICATION_ID   application ID of the app (default: systems.ctx.chat)
+#   APP_HOMESERVER           chat server compiled into the app (default: none, the app asks)
+#   APP_JOIN_HOST            host whose invite links open the app (default: the chat server)
+#   APP_WELCOME_TEXT         line on the first screen, and APP_WELCOME_TEXT_EN for English devices
+#
+# APP_HOMESERVER and APP_JOIN_HOST may be a variable or a secret (a secret stays out of the
+# build's log; it is still readable in the APK, as in any app).
+#
+# Signing. Repository secrets, all optional:
+#   ANDROID_KEYSTORE_BASE64     a keystore file, base64 encoded
+#   ANDROID_KEYSTORE_PASSWORD   its password
+#   ANDROID_KEY_ALIAS           the key in it (default: upload)
+#   ANDROID_KEY_PASSWORD        that key's password (default: the keystore's)
+# Without them every run signs with a test key of its own, made in the run and gone after it.
+# Such an APK installs on a phone, but not over the APK of an earlier run (uninstall that one
+# first), and invite links do not open it (that check wants one fixed key).
+# Google Play needs a real upload key, kept by the owner: that is a separate decision.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      APP_NAME: ${{ vars.APP_NAME || 'CTX Chats' }}
+      ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID || 'systems.ctx.chat' }}
+      # the same counter as the iOS workflow uses: the number of this workflow's run
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/free_up_space
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Apply the overlay
+        env:
+          WEBFISH_APP_NAME: ${{ env.APP_NAME }}
+          WEBFISH_ANDROID_APP_ID: ${{ env.ANDROID_APPLICATION_ID }}
+          WEBFISH_HOMESERVER: ${{ vars.APP_HOMESERVER || secrets.APP_HOMESERVER }}
+          WEBFISH_JOIN_HOST: ${{ vars.APP_JOIN_HOST || secrets.APP_JOIN_HOST }}
+          WEBFISH_WELCOME_TEXT: ${{ vars.APP_WELCOME_TEXT }}
+          WEBFISH_WELCOME_TEXT_EN: ${{ vars.APP_WELCOME_TEXT_EN }}
+        run: |
+          # without a welcome text of its own the first screen names the app, not the overlay's brand
+          if [ -z "$WEBFISH_WELCOME_TEXT" ]; then
+            export WEBFISH_WELCOME_TEXT="Welkom bij $APP_NAME. Log in met je account om te chatten."
+            [ -n "$WEBFISH_WELCOME_TEXT_EN" ] || export WEBFISH_WELCOME_TEXT_EN="Welcome to $APP_NAME. Sign in with your account to chat."
+          fi
+          ./webfish/apply.sh
+
+      - name: Set up the signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore="$RUNNER_TEMP/signing.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$keystore"
+            store_pass="$ANDROID_KEYSTORE_PASSWORD"
+            key_alias="${ANDROID_KEY_ALIAS:-upload}"
+            key_pass="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            echo "SIGNED_WITH=the keystore in this repository's secrets" >> "$GITHUB_ENV"
+          else
+            store_pass="$(openssl rand -hex 24)"
+            echo "::add-mask::$store_pass"
+            key_alias=test
+            key_pass="$store_pass"
+            keytool -genkeypair -keystore "$keystore" -storetype PKCS12 -storepass "$store_pass" \
+              -alias "$key_alias" -keyalg RSA -keysize 2048 -validity 365 \
+              -dname "CN=Test build, O=Test build" 2>/dev/null
+            echo "SIGNED_WITH=a test key made for this run only" >> "$GITHUB_ENV"
+            echo "::notice::No keystore in this repository's secrets: the APK is signed with a test key made for this run only."
+          fi
+          # android/app/build.gradle.kts reads the release key from this file
+          {
+            echo "storeFile=$keystore"
+            echo "storePassword=$store_pass"
+            echo "keyAlias=$key_alias"
+            echo "keyPassword=$key_pass"
+          } > android/key.properties
+
+      - run: flutter pub get
+      - name: Build the APK
+        run: flutter build apk --release --build-number "$BUILD_NUMBER"
+
+      - name: Check the APK
+        run: |
+          set -euo pipefail
+          apk="chat-app-android-$BUILD_NUMBER.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          # must <text>: the APK must say so, or the job fails
+          must() { grep -qF -- "$1" "$RUNNER_TEMP/badging.txt" || { echo "::error::Not in the APK: $1"; exit 1; }; }
+          must "package: name='$ANDROID_APPLICATION_ID' versionCode='$BUILD_NUMBER'"
+          must "application-label:'$APP_NAME'"
+          version="$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt")"
+          fingerprint="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          [ -n "$fingerprint" ] || { echo "::error::The APK is not signed"; exit 1; }
+          {
+            echo "### $APP_NAME for Android, build $BUILD_NUMBER"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Application ID | \`$ANDROID_APPLICATION_ID\` |"
+            echo "| Version | $version ($BUILD_NUMBER) |"
+            echo "| File | \`$apk\`, $(du -h "$apk" | cut -f1) |"
+            echo "| Signed with | $SIGNED_WITH |"
+            echo "| SHA-256 of the signing certificate | \`$fingerprint\` |"
+            echo
+            echo "The APK is in this run's artifacts. Not a store build: Google Play needs a real upload key."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-apk-${{ github.run_number }}
+          path: ${{ env.APK }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.jks" android/key.properties
