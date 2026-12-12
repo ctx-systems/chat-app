@@ -34,6 +34,7 @@ FluffyChat updates to a plain merge of the new release tag.
 - **No key-setup screen after login:** FluffyChat sends every new login to "Set up crypto identity" (a recovery key). Our homeserver runs without end-to-end encryption, so the overlay sends the user to the chats instead. The screen stays reachable from the settings; `WEBFISH_KEY_SETUP_AFTER_LOGIN=1` restores upstream's behaviour.
 - **Fix for "Add account" with a preset homeserver:** upstream v2.11.6 builds a login route that does not exist (`/rooms/settings/login`) and shows "Page Not Found". The overlay corrects the route. Worth offering upstream.
 - **Invites by code and QR code:** a screen "Ik heb een code" (`/join`, button on the first screen). The person types the code from their agency, chooses a password, and the app logs in with their email address and goes to the chats. It talks to the chat server's invite API (`GET` and `POST /api/chat/invite`). The texts are Dutch and fixed in the file for now.
+- **Add a company to the account you have:** someone who is signed in and gets a code or QR code from another company does not make a second account. "Bedrijf toevoegen" (a tile on the company grid, a button on the company bar) opens the invite screen signed in: it names the company and asks one confirmation, no password. An invite link opened while signed in goes to the same screen. Someone who has an account but is not signed in is told to sign in first. The chat server must offer `POST /api/chat/memberships/redeem`; the app sends the code and its own sign-in to the server compiled into the app, and to no other.
 - **Invite links open the app (Android App Links):** the QR code holds `https://<chat host>/join/<code>`. With `WEBFISH_HOMESERVER` (or `WEBFISH_JOIN_HOST`) set, the app registers for that host's `/join` links with `autoVerify`, and opens the invite screen with the code filled in. With `WEBFISH_JOIN_HOST` different from the homeserver, the invite screen accepts links to that host and asks it about the code; signing in still goes to the homeserver. A link to any other host is refused. See "Invite links" below.
 - **Android application ID:** `be.webfish.chat.dev`, a placeholder for test builds. The final ID is permanent once the app is on Google Play.
 - **Source-code link:** points at this fork, as the AGPL requires.
@@ -45,6 +46,11 @@ FluffyChat updates to a plain merge of the new release tag.
 ./scripts/prepare-web.sh && flutter build web --dart-define=FLUTTER_WEB_CANVASKIT_URL=canvaskit/ --release
 flutter build apk --debug
 ```
+
+On GitHub, the workflow **Android APK** (`.github/workflows/android-apk.yml`) does this on every push to
+`main` and keeps the APK as an artifact of the run; its header lists the variables and secrets it reads.
+Without a keystore in the repository's secrets, each run signs with a test key of its own: fine to try the
+app on a phone, not for Google Play (that needs a real upload key) and not for invite links (see below).
 
 Use the Flutter version in `.fvmrc`. Run `apply.sh` on a clean checkout (CI or a container build), and
 never commit its result; `git checkout . && git clean -fd web android assets` undoes it locally.
