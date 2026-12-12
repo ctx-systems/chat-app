@@ -15,6 +15,7 @@ FluffyChat updates to a plain merge of the new release tag.
 | File | What it does |
 |---|---|
 | `brand.env` | The brand values: app name, homeserver, welcome text, colours, Android application ID, source-code URL. Each can be overridden from the environment at build time. |
+| `VERSION` | The app's version (such as `0.1.0`), the same on every platform. `apply.sh` writes it into `pubspec.yaml`; the build number comes from the build. |
 | `apply.sh` | Applies the overlay onto a clean tree. It stops with an error when upstream changed a line it patches. |
 | `overlay/` | Icons, logos and our own source files (`lib/pages/join/`: the invite screen). It mirrors the repository tree and is copied over it. |
 | `patches/` | Pieces of code that `apply.sh` inserts into upstream files (routes, the link redirect, a button, the Android intent filter). |
