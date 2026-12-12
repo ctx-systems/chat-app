@@ -51,6 +51,9 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Not part of this tree as it stands: webfish/apply.sh copies these files over it at build
+    # time, and only then do their imports resolve. The Webfish Web Build analyzes them there.
+    - webfish/overlay/**
 
 dart_code_linter:
   rules:

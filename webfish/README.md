@@ -6,6 +6,9 @@ FluffyChat's licence and copyright notices are unchanged; only the new files in 
 Everything Webfish-specific lives in this `webfish/` folder. No upstream file is edited in git:
 the branding is applied to the working tree at build time by `webfish/apply.sh`. That keeps
 FluffyChat updates to a plain merge of the new release tag.
+The one exception is a line in `analysis_options.yaml` that leaves `webfish/overlay/` out of the
+plain `flutter analyze`: those files only fit the tree once applied. The web build workflow
+analyzes and tests them after applying the overlay.
 
 > The Webfish name and the whale logo are trademarks of Webfish and are **not** covered by the
 > AGPL licence of the code. You may use the code under the AGPL; you may not ship it under our name or logo.
@@ -16,7 +19,7 @@ FluffyChat updates to a plain merge of the new release tag.
 |---|---|
 | `brand.env` | The brand values: app name, homeserver, welcome text, colours, Android application ID, source-code URL. Each can be overridden from the environment at build time. |
 | `apply.sh` | Applies the overlay onto a clean tree. It stops with an error when upstream changed a line it patches. |
-| `overlay/` | Icons, logos and our own source files (`lib/pages/join/`: the invite screen). It mirrors the repository tree and is copied over it. |
+| `overlay/` | Icons, logos and our own source files (`lib/pages/join/`: the invite screen) with their tests (`test/`; the web build runs them). It mirrors the repository tree and is copied over it. |
 | `patches/` | Pieces of code that `apply.sh` inserts into upstream files (routes, the link redirect, a button, the Android intent filter). |
 | `make-icons.py` | Regenerates `overlay/` from `logo-src.jpg` (needs Pillow). |
 | `config.template.json` | The web runtime config; `apply.sh` writes it to `web/config.json`. |
@@ -33,7 +36,8 @@ FluffyChat updates to a plain merge of the new release tag.
 - **No key-setup screen after login:** FluffyChat sends every new login to "Set up crypto identity" (a recovery key). Our homeserver runs without end-to-end encryption, so the overlay sends the user to the chats instead. The screen stays reachable from the settings; `WEBFISH_KEY_SETUP_AFTER_LOGIN=1` restores upstream's behaviour.
 - **Fix for "Add account" with a preset homeserver:** upstream v2.11.6 builds a login route that does not exist (`/rooms/settings/login`) and shows "Page Not Found". The overlay corrects the route. Worth offering upstream.
 - **Invites by code and QR code:** a screen "Ik heb een code" (`/join`, button on the first screen). The person types the code from their agency, chooses a password, and the app logs in with their email address and goes to the chats. It talks to the chat server's invite API (`GET` and `POST /api/chat/invite`). The texts are Dutch and fixed in the file for now.
-- **Add a company to the account you have:** someone who is signed in and gets a code or QR code from another company does not make a second account. "Bedrijf toevoegen" (a tile on the company grid, a button on the company bar) opens the invite screen signed in: it names the company and asks one confirmation, no password. An invite link opened while signed in goes to the same screen. Someone who has an account but is not signed in is told to sign in first. The chat server must offer `POST /api/chat/memberships/redeem`; the app sends the code and its own sign-in to the server compiled into the app, and to no other.
+- **Add a company to the account you have:** someone who is signed in and gets a code or QR code from another company does not make a second account. "Bedrijf toevoegen" (a tile on the company grid, a button on the company bar) opens the invite screen signed in: it names the company and asks one confirmation, no password. An invite link opened while signed in goes to the same screen. Someone who has an account but is not signed in is told to sign in first, and comes back to the confirmation after the sign-in: the code is kept in memory for that (at most 15 minutes, never on disk). An invite link's code does not stay in the address bar or the browser's history: the screen takes it and goes on at `/join`. Signed in, the app also tells the server who asks about a code, so a code that is not for this account is refused before the company is named. The chat server must offer `POST /api/chat/memberships/redeem`; the app sends the code and its own sign-in to the server compiled into the app, and to no other.
+- **A refused sign-in in the person's language:** a wrong password says so in Dutch (English on an English device) instead of the server's English sentence.
 - **Invite links open the app (Android App Links):** the QR code holds `https://<chat host>/join/<code>`. With `WEBFISH_HOMESERVER` (or `WEBFISH_JOIN_HOST`) set, the app registers for that host's `/join` links with `autoVerify`, and opens the invite screen with the code filled in. With `WEBFISH_JOIN_HOST` different from the homeserver, the invite screen accepts links to that host and asks it about the code; signing in still goes to the homeserver. A link to any other host is refused. See "Invite links" below.
 - **Android application ID:** `be.webfish.chat.dev`, a placeholder for test builds. The final ID is permanent once the app is on Google Play.
 - **Source-code link:** points at this fork, as the AGPL requires.

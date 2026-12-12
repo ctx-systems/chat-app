@@ -63,13 +63,17 @@ sed -i "s|\bFluffyChat\b|$NAME|g" lib/l10n/*.arb
 # 6. No "Set up crypto identity" screen after login. The Webfish homeserver runs without end-to-end
 #    encryption, so the recovery-key step only confuses clients. After login the app goes to the chats.
 #    The screen itself stays reachable from the settings. Set WEBFISH_KEY_SETUP_AFTER_LOGIN=1 to keep it.
-if [ "$WEBFISH_KEY_SETUP_AFTER_LOGIN" != "1" ]; then
-  for f in lib/pages/login/login.dart lib/widgets/matrix.dart \
-           lib/utils/sign_in_flows/check_homeserver.dart lib/pages/intro/intro_page_presenter.dart; do
-    grep -q "go('/backup')" "$f" || { echo "webfish/apply.sh: no go('/backup') in $f any more; check the login flow" >&2; exit 1; }
-    sed -i "s|go('/backup')|go('/rooms')|" "$f"
-  done
-fi
+#    Someone who came from the invite screen ("Go to sign in") goes back to it instead, with the code
+#    still there (webfish/overlay/lib/utils/webfish_invite.dart).
+AFTER_LOGIN=/rooms
+[ "$WEBFISH_KEY_SETUP_AFTER_LOGIN" = "1" ] && AFTER_LOGIN=/backup
+for f in lib/pages/login/login.dart lib/widgets/matrix.dart \
+         lib/utils/sign_in_flows/check_homeserver.dart lib/pages/intro/intro_page_presenter.dart; do
+  grep -q "go('/backup')" "$f" || { echo "webfish/apply.sh: no go('/backup') in $f any more; check the login flow" >&2; exit 1; }
+  sed -i "s|go('/backup')|go(webfishAfterSignIn('$AFTER_LOGIN'))|" "$f"
+  sed -i "0,/^import 'package:/s||import 'package:fluffychat/utils/webfish_invite.dart';\n&|" "$f"
+  grep -q "^import 'package:fluffychat/utils/webfish_invite.dart';" "$f" || { echo "webfish/apply.sh: could not add the import to $f" >&2; exit 1; }
+done
 
 # 7. Upstream bug (v2.11.6) with a preset homeserver: "Add account" ends on "no routes for location
 #    /rooms/settings/login". The login route is built by dropping the last path segment unless it is
@@ -126,6 +130,11 @@ sub $C "s#^\\( *\\)Uri.tryParse(file.path)?.scheme == 'matrix',\$#\\1Uri.tryPars
 #    Upstream's start-up "sanitizes" the part after # for its OIDC sign-in, but its test is always true
 #    (that part starts with "#", never with "/"), so every address was sent to the start page.
 sub lib/main.dart "s|if (hash.isNotEmpty \&\& !hash.startsWith('/')) {|if (hash.isNotEmpty \&\& !hash.startsWith('#/')) {|" "!hash.startsWith('#/')"
+
+# 9b. A refused sign-in is explained in the person's language (Dutch, or English on an English
+#     device) instead of with the server's English sentence ("Invalid username or password").
+sub lib/pages/login/login.dart "s|setState(() => passwordError = exception.errorMessage);|setState(() => passwordError = webfishLoginError(exception));|" "passwordError = webfishLoginError(exception)"
+sub lib/pages/login/login.dart "s|^import 'package:fluffychat/l10n/l10n.dart';|&\nimport 'package:fluffychat/pages/join/join_page.dart';|" "pages/join/join_page.dart"
 
 # 10. "Password forgotten" opens the chat server's own page (WEBFISH_FORGOT_PASSWORD_PATH on the
 #     homeserver's host) instead of the Matrix e-mail flow, which this server does not offer.
