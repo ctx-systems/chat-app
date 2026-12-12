@@ -38,7 +38,6 @@ jobs:
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
       IOS_ASSOCIATED_DOMAIN: ${{ vars.APP_JOIN_HOST || secrets.APP_JOIN_HOST || vars.APP_HOMESERVER || secrets.APP_HOMESERVER }}
       BUILD_NUMBER: ${{ github.run_number }}
-      IOS_APP_GROUP: none # only until the app group exists: proves signing and the upload
     steps:
       - uses: actions/checkout@v7
         with:
