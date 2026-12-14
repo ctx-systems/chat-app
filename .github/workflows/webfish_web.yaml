@@ -28,6 +28,14 @@ jobs:
       - name: Apply the Webfish overlay
         run: ./webfish/apply.sh
       - run: flutter pub get
+      # The plain analyze of the pull request workflow leaves webfish/overlay/ out (its files only
+      # fit the tree once applied), so the overlay's code is analyzed here, in place.
+      # Errors stop the build. Warnings and hints do not: apply.sh switches upstream code off in
+      # place, which the analyzer reports as dead code and unsorted imports in those files.
+      - name: Analyze with the overlay applied
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Test the overlay's own code
+        run: flutter test test/webfish_invite_test.dart
       - name: Prepare web
         run: ./scripts/prepare-web.sh
       - run: flutter build web --release --no-web-resources-cdn --base-href /app/
